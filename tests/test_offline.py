@@ -89,6 +89,14 @@ class RuleTests(unittest.TestCase):
         b = medicine.split_ingredients("[M040702]아세트아미노펜|[M2]트라마돌염산염")
         self.assertEqual(medicine.overlapping(a, b), ["아세트아미노펜"])
 
+    def test_english_ingredients_from_permit_v08(self):
+        rows = [{"ITEM_NAME": "울트라셋이알서방정", "ITEM_INGR_NAME": "Acetaminophen, Acetaminophen, Tramadol Hydrochloride"}]
+        self.assertEqual(medicine.ingredients_of(rows), ["Acetaminophen", "Tramadol Hydrochloride"])
+        self.assertEqual(medicine.overlapping(["Acetaminophen", "Chlorpheniramine Maleate"],
+                                              ["Acetaminophen", "Tramadol Hydrochloride"]), ["Acetaminophen"])
+        self.assertEqual(medicine.base_name("Anhydrous Caffeine"), "caffeine")
+        self.assertEqual(medicine.base_name("트라마돌염산염"), "트라마돌")
+
     def test_welfare_new_window(self):
         self.assertTrue(welfare.is_new("20261201", "2026-12-08"))
         self.assertTrue(welfare.is_new("20261208", "2026-12-08"))

@@ -142,10 +142,13 @@ DUR_OPS = {
 }
 
 
-def dur(client: DataClient, kind: str, item_name: str) -> list[dict]:
-    text = client.get("mfds", f"{config.DUR_BASE}/{DUR_OPS[kind]}", {
-        **_key(), "type": "json", "numOfRows": 100, "pageNo": 1, "itemName": item_name,
-    }, check=lambda t: _json_items(t, f"식약처 DUR({kind})"))
+def dur(client: DataClient, kind: str, item_name: str | None, rows: int = 100) -> list[dict]:
+    """item_name 이 None 이면 조건 없이 앞쪽 몇 건(점검용: 제품명이 어떤 모양인지 보려고)."""
+    params = {**_key(), "type": "json", "numOfRows": rows, "pageNo": 1}
+    if item_name:
+        params["itemName"] = item_name
+    text = client.get("mfds", f"{config.DUR_BASE}/{DUR_OPS[kind]}", params,
+                      check=lambda t: _json_items(t, f"식약처 DUR({kind})"))
     return _json_items(text, f"식약처 DUR({kind})")
 
 

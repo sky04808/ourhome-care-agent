@@ -73,11 +73,21 @@ def _note_air(rows):
     return f"최근 {r.get('dataTime')} 미세먼지 {r.get('pm10Value')} 초미세먼지 {r.get('pm25Value')}" if r else ""
 
 
+def _ingr_keys(row: dict) -> str:
+    return ",".join(k for k in row if "INGR" in k.upper())
+
+
 def _note_permit(rows):
     hit = medicine.best_match(rows, OTC, "ITEM_NAME")
     if not hit:
         return f"'{OTC}' 제품을 못 찾음"
-    return f"{hit.get('ITEM_NAME')} 주성분: {', '.join(medicine.ingredients_of([hit])) or '(성분 항목 없음)'}"
+    used = next((f for f in medicine.INGREDIENT_FIELDS if hit.get(f)), "없음")
+    return (f"{hit.get('ITEM_NAME')} 주성분: {', '.join(medicine.ingredients_of([hit])) or '(성분 항목 없음)'}"
+            f" · 성분 항목들: {_ingr_keys(hit)} (사용: {used})")
+
+
+def _note_dur_sample(rows):
+    return "제품명 예시: " + " | ".join(str(r.get("ITEM_NAME", "")) for r in rows[:3])
 
 
 CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callable[[list[dict]], str] | None]] = [
@@ -115,6 +125,9 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
     ("DUR 효능군중복(노바스크정5밀리그램)", lambda c, d: datagokr.dur(c, "효능군중복", "노바스크정5밀리그램"),
      ["EFFECT_NAME"],
      lambda r: f"{r[0].get('ITEM_NAME', '')} · " + ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
+    # 제품명 조건 없이 앞쪽 3건: 응답 자체가 비는지, 제품명이 어떤 모양인지 본다
+    *[(f"DUR {k}(조건 없음)", (lambda k: lambda c, d: datagokr.dur(c, k, None, rows=3))(k), ["ITEM_NAME"],
+       _note_dur_sample) for k in ("병용금기", "노인주의", "효능군중복")],
     ("복지 중앙부처(노년 78세)", lambda c, d: datagokr.welfare_central(c, "006", None, 78),
      ["servId", "servNm", "servDgst", "inqNum", "jurMnofNm", "onapPsbltYn", "servDtlLink"], None),
     *[(f"복지 지자체({GU}, {v})", (lambda v: lambda c, d: _local(c, v))(v),

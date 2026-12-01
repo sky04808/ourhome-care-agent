@@ -6,6 +6,10 @@ import re
 # 허가정보·DUR 응답에서 성분이 들어 있을 수 있는 항목들(기관 버전에 따라 이름이 다름)
 INGREDIENT_FIELDS = ("MAIN_ITEM_INGR", "ITEM_INGR_NAME", "MAIN_INGR", "INGR_NAME", "INGR_KOR_NAME")
 SALT_SUFFIXES = ("염산염", "말레산염", "황산염", "나트륨", "칼륨", "수화물", "무수물", "베실산염", "칼슘")
+# 허가정보 08 버전은 성분을 영어로 준다(2026-12-01 확인: "Tramadol Hydrochloride")
+EN_SALT_SUFFIXES = ("hydrochloride", "hcl", "maleate", "citrate", "sulfate", "sodium", "potassium", "hydrate",
+                    "besylate", "calcium", "bitartrate", "tartrate", "mesylate", "phosphate", "acetate")
+EN_PREFIXES = ("anhydrous", "dl-", "d-", "l-")
 
 
 def split_ingredients(text: str) -> list[str]:
@@ -27,6 +31,14 @@ def base_name(ingredient: str) -> str:
     for s in SALT_SUFFIXES:
         if name.endswith(s) and len(name) > len(s):
             name = name[: -len(s)]
+    if name.isascii():
+        name = name.lower()
+        for p in EN_PREFIXES:
+            if name.startswith(p) and len(name) > len(p):
+                name = name[len(p):]
+        for s in EN_SALT_SUFFIXES:
+            if name.endswith(s) and len(name) > len(s):
+                name = name[: -len(s)]
     return name
 
 
@@ -34,7 +46,7 @@ def ingredients_of(rows: list[dict]) -> list[str]:
     for row in rows:
         for f in INGREDIENT_FIELDS:
             if row.get(f):
-                return split_ingredients(row[f])
+                return list(dict.fromkeys(split_ingredients(row[f])))  # 같은 성분이 두 번 나오면 한 번만
     return []
 
 

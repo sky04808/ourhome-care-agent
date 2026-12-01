@@ -368,7 +368,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         # 지자체: 우리 동네 서비스(새 지원 판정 포함)
         if reg.get("ctpv") and reg.get("sgg"):
             try:
-                local = welfare.rank(datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, int(age)))
+                # 나이(age) 조건은 넣지 않는다: 2026-12-01 실제 호출에서 강남구 노년 4건이 age=78 을 더하면 0건이 됨
+                local = welfare.rank(datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None))
                 picked, shown = [], 0
                 for s in local[:LOCAL_DETAIL_LIMIT]:
                     det = datagokr.welfare_local_detail(client, s["servId"])
