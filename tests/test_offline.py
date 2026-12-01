@@ -1077,7 +1077,7 @@ class PercentDrugNameTests(Base):
         from ourhome.sources.datagokr import _drug_query
         self.assertEqual(_drug_query("라미실덤겔1%(테르비나핀)"), "라미실덤겔1")
         self.assertEqual(_drug_query("타이레놀정500밀리그람"), "타이레놀정500밀리그람")
-        self.assertEqual(_drug_query("1%연고"), "1연고")
+        self.assertEqual(_drug_query("5%포도당키트주사"), "포도당키트주사")  # 앞 조각이 너무 짧으면 긴 조각으로
 
     def test_percent_name_found_and_server_error_falls_through(self):
         sent = []
@@ -1099,3 +1099,20 @@ class PercentDrugNameTests(Base):
         self.assertFalse(any("%" in q for q in sent), sent)
         self.assertFalse(any("찾을 수 없는 약" in it["text"] for it in r["items"]), r)
         self.assertTrue(any("라미실덤겔" in it["text"] for it in r["items"]), r)
+
+
+class CappedSearchTests(unittest.TestCase):
+    """식약처 검색은 100건까지만 준다: 꽉 찬 결과에서 이름 중간에만 든 엉뚱한 약을 고르지 않는다."""
+
+    def test_full_result_contains_only_is_rejected(self):
+        from ourhome.rules import medicine
+        rows = [{"ITEM_NAME": f"가네리드정{i}"} for i in range(100)]
+        self.assertIsNone(medicine.best_match(rows, "리드"))
+        self.assertEqual(medicine.best_match(rows[:5], "리드")["ITEM_NAME"], "가네리드정0")  # 덜 찼으면 예전처럼
+        rows[50] = {"ITEM_NAME": "리드플루연질캡슐"}
+        self.assertEqual(medicine.best_match(rows, "리드")["ITEM_NAME"], "리드플루연질캡슐")
+
+    def test_exact_full_name_beats_same_normalized(self):
+        from ourhome.rules import medicine
+        rows = [{"ITEM_NAME": "제일주사(1:100,000)(수출용)"}, {"ITEM_NAME": "제일주사(1:80,000)(수출용)"}]
+        self.assertEqual(medicine.best_match(rows, "제일주사(1:80,000)(수출용)")["ITEM_NAME"], "제일주사(1:80,000)(수출용)")

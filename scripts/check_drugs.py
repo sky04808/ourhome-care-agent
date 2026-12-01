@@ -2,6 +2,7 @@
 
     python -m scripts.check_drugs              # 전체 35,000여 개, API 는 부르지 않고 검색을 흉내 냄
     python -m scripts.check_drugs --live 400   # 무작위 400개를 실제 식약처 API 로(실제 키 필요, 10~20분)
+    python -m scripts.check_drugs --live-chars 20   # 특수문자 종류마다 20개씩(약 600개) 실제 API 로
 
 품목마다 다음 이름으로 물었을 때 그 약(또는 같은 상표의 약)을 찾는지 본다.
   1) 한글 제품명 그대로
@@ -32,19 +33,26 @@ LIVE_REPORT = config.ROOT / "drug_check_live_report.json"
 
 
 class FakeSearch:
-    """식약처 허가정보 이름 검색 흉내(이름에 검색어가 들어 있으면 찾음)."""
+    """식약처 허가정보 이름 검색 흉내. 실제처럼 한 번에 100건까지만 주고, '%'는 도구처럼 빼고 보낸다.
+
+    실제 서버가 100건을 어떤 순서로 주는지는 모르므로, 100건을 넘은 검색어(over)를 모아 보고서에 남긴다.
+    """
+
+    CAP = 100
 
     def __init__(self, names: list[str]):
         self.names = names
         self.exact = set(names)
         self._memo: dict[str, list[dict]] = {}
+        self.over: dict[str, int] = {}
 
     def __call__(self, q: str) -> list[dict]:
-        q = q.strip()
-        if q in self.exact and q not in self._memo:  # 정확히 같은 이름은 그 품목이 1순위라 훑지 않아도 된다
-            return [{"ITEM_NAME": q}]
+        q = datagokr._drug_query(q)
         if q not in self._memo:
-            self._memo[q] = [{"ITEM_NAME": n} for n in self.names if q and q in n]
+            rows = [{"ITEM_NAME": n} for n in self.names if q and q in n]
+            if len(rows) > self.CAP:
+                self.over[q] = len(rows)
+            self._memo[q] = rows[: self.CAP]
         return self._memo[q]
 
 
@@ -133,6 +141,26 @@ def _check_one(judge, counts, search, en_count, ko: str, en: str) -> None:
     judge("섞어서 en ko", ko, f"{en} {ko}", resolve(search, f"{en} {ko}"))
 
 
+# 한글·영문·숫자·띄어쓰기·괄호·마침표 말고 이름에 나오는 글자(%, /, -, 쉼표, :, ·, →, [, ~, &, μ, ®, ㎍, ① 등)
+_PLAIN = re.compile(r"[가-힣A-Za-z0-9\s().]")
+
+
+def by_special_char(items: list[list], per_char: int) -> list[list]:
+    """특수문자 종류마다 그 글자가 든 품목을 per_char 개까지(시드 고정). 실제 서버 오류는 글자 모양에서 나온다."""
+    groups: dict[str, list[list]] = collections.defaultdict(list)
+    for it in items:
+        for ch in set(_PLAIN.sub("", f"{it[0]} {it[1] or ''}")):
+            groups[ch].append(it)
+    rnd, picked, seen = random.Random(20261202), [], set()
+    for ch in sorted(groups):
+        group = groups[ch]
+        for it in rnd.sample(group, min(per_char, len(group))):
+            if it[0] not in seen:
+                seen.add(it[0])
+                picked.append(it)
+    return picked
+
+
 def main() -> None:
     t0 = time.monotonic()
     path = config.DATA_DIR / "drug_names.json"
@@ -141,17 +169,25 @@ def main() -> None:
         raise SystemExit(1)
     items = json.loads(path.read_text(encoding="utf-8"))["items"]
     live = int(sys.argv[sys.argv.index("--live") + 1]) if "--live" in sys.argv else 0
+    per_char = int(sys.argv[sys.argv.index("--live-chars") + 1]) if "--live-chars" in sys.argv else 0
     report = REPORT
-    if live:
-        sample = random.Random(20261202).sample(items, min(live, len(items)))
-        print(f"허가 품목 {len(items)}개 중 무작위 {len(sample)}개를 실제 식약처 API 로 점검 중…")
+    if live or per_char:
+        if per_char:
+            sample = by_special_char(items, per_char)
+            print(f"이름에 특수문자가 든 약을 글자 종류마다 {per_char}개까지, 모두 {len(sample)}개를 실제 식약처 API 로 점검 중…")
+        else:
+            sample = random.Random(20261202).sample(items, min(live, len(items)))
+            print(f"허가 품목 {len(items)}개 중 무작위 {len(sample)}개를 실제 식약처 API 로 점검 중…")
         search = LiveSearch()
         rep = audit(items, search=search, only=sample)
         rep["problems"]["검색 결과가 100건으로 꽉 참(원하는 약이 뒤에 있으면 못 찾을 수 있음, 확인용)"] = sorted(search.full)
         report = LIVE_REPORT
     else:
         print(f"허가 품목 {len(items)}개 점검 중…")
-        rep = audit(items)
+        search = FakeSearch([it[0] for it in items])
+        rep = audit(items, search=search)
+        rep["counts"]["결과가 100건을 넘은 검색어"] = len(search.over)
+        rep["over_100"] = dict(sorted(search.over.items(), key=lambda x: -x[1]))  # 확인용(문제 아님)
     for k, v in rep["counts"].items():
         print(f"  {k}: {v}")
     print("\n문제:")
