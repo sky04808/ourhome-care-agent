@@ -764,3 +764,19 @@ class VacationDayTests(Base):
         self.assertIn("테스트초등학교: 오늘 학교 일정은 방학식", self.texts(r, "학사일정"))
         r = tools.check_school_meal(as_of="2026-12-30", members=m)
         self.assertIn("테스트초등학교: 오늘은 겨울방학이라 급식이 없어요.", self.texts(r, "급식"))
+
+
+class SchoolAuditTests(unittest.TestCase):
+    def test_audit_finds_right_school_by_short_name_and_region(self):
+        from scripts.check_schools import audit
+
+        def row(a, c, n, lctn, addr):
+            return {"ATPT_OFCDC_SC_CODE": a, "SD_SCHUL_CODE": c, "SCHUL_NM": n, "LCTN_SC_NM": lctn, "ORG_RDNMA": addr}
+        rows = [row("R10", "1", "옥계중학교", "경상북도", "경상북도 구미시 옥계북로 51"),
+                row("K10", "2", "옥계중학교", "강원특별자치도", "강원특별자치도 강릉시 옥계면 1"),
+                row("I10", "3", "세종초등학교", "세종특별자치시", "세종특별자치시 한누리대로 1"),
+                row("F10", "4", "광주북초등학교", "광주광역시", "광주광역시 북구 무등로 1")]
+        rep = audit(rows)
+        self.assertEqual(rep["counts"]["정식+지역 맞음"], 4)
+        self.assertEqual(rep["counts"]["줄임말+지역 맞음"], 4)
+        self.assertEqual(rep["problems"], {})
