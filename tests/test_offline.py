@@ -815,3 +815,18 @@ class SchoolAuditTests(unittest.TestCase):
             self.assertEqual(regions.complete({"address": a})["sgg"], "전주시완산구")
         got = server._plain({"name": unicodedata.normalize("NFD", "아들"), "allergies": ["땅콩\u200b"], "age": 9})
         self.assertEqual(got, {"name": "아들", "allergies": ["땅콩"], "age": 9})
+
+
+class ToolCheckScriptTests(Base):
+    def test_call_sorts_outcomes_and_flags_leaked_values(self):
+        from scripts import check_tools as ct
+        self.assertEqual(ct._call(lambda: (_ for _ in ()).throw(ValueError("누가 드실 약인가요?")))[0], "asked")
+        self.assertEqual(ct._call(lambda: {}["x"])[0], "crash")
+        self.assertEqual(ct._call(lambda: {"items": [], "errors": ["x"]})[0], "partial")
+        self.assertEqual(ct._bad_text({"items": [{"text": "급식: None"}, {"text": "괜찮아요"}]}), ["급식: None"])
+        book = ct.Book("약")
+        for name in ("판콜에이", "없는약이름"):
+            how, out = ct._call(tools.check_medicine, otc_name=name, members=[ct.RX_MEMBER])
+            book.note(name, how, out)
+        self.assertNotIn("crash", book.counts)
+
