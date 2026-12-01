@@ -33,7 +33,8 @@ class Report:
 
     def fail(self, err: Exception, what: str):
         if isinstance(err, DataUnavailable):
-            msg = f"지금 {what} 정보를 가져올 수 없어요({err.reason}). 이 항목만 빼고 안내합니다."
+            noun = what if what.endswith("정보") else f"{what} 정보"
+            msg = f"지금 {noun}를 가져올 수 없어요({err.reason}). 이 항목만 빼고 안내합니다."
         else:
             msg = f"{what}: {err}"
         if msg not in self.errors:  # 구성원마다 같은 오류가 반복되면 한 번만

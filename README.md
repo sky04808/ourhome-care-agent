@@ -41,6 +41,12 @@ python -m ourhome.server            # http://0.0.0.0:8000/mcp
 python -m ourhome.server --stdio    # 로컬 MCP 클라이언트로 시험할 때
 ```
 
+## 배포
+`Dockerfile`로 빌드해 국내 리전 서버에 올립니다. 순서와 확인 방법은 [docs/deploy.md](docs/deploy.md).
+```bash
+python -m scripts.ping_server https://주소/mcp   # 배포한 서버의 도구 4개 응답·시간 확인
+```
+
 ## 테스트 (키·인터넷 필요 없음)
 ```bash
 python -m pytest -q

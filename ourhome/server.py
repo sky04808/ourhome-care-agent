@@ -11,7 +11,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import tools
+from . import config, tools
 
 INSTRUCTIONS = (
     "우리집 돌봄 MCP. 가족 프로필(테스트 가족 1~4 또는 구성원 정보)을 받아 급식 알레르기, 공기·날씨, "
@@ -68,6 +68,21 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     return tools.find_family_support(as_of, family_id, members, region, member_name)
 
 
+@server.custom_route("/health", methods=["GET"], include_in_schema=False)
+async def health(request):
+    """배포 확인용. 키 값은 내보내지 않고 들어 있는지만 알려 준다."""
+    from starlette.responses import JSONResponse
+    snaps = sorted(d.name for d in config.SNAPSHOT_DIR.iterdir() if d.is_dir()) if config.SNAPSHOT_DIR.exists() else []
+    return JSONResponse({"ok": True, "today_kst": config.today_kst(), "snapshot_mode": config.snapshot_mode(),
+                         "snapshots": snaps, "neis_key_set": bool(config.neis_key()),
+                         "data_go_kr_key_set": bool(config.data_go_kr_key())})
+
+
+def port() -> int:
+    """클라우드 서비스가 PORT 를 정해 주면 그 값을, 아니면 OURHOME_PORT(기본 8000)를 쓴다."""
+    return int(os.environ.get("PORT") or os.environ.get("OURHOME_PORT") or 8000)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--stdio", action="store_true", help="표준입출력으로 실행(로컬 테스트)")
@@ -77,7 +92,7 @@ def main() -> None:
         return
     server.run("streamable-http",
                host=os.environ.get("OURHOME_HOST", "0.0.0.0"),
-               port=int(os.environ.get("OURHOME_PORT", "8000")),
+               port=port(),
                stateless_http=True)
 
 

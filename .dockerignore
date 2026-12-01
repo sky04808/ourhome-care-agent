@@ -1,0 +1,12 @@
+.env
+*.key
+.git
+.venv
+venv
+cache
+tests
+scripts
+__pycache__
+*.pyc
+.pytest_cache
+api_check_report.json
