@@ -181,6 +181,14 @@ def _match_sgg(rows: list[dict], want: str) -> list[dict]:
     if longer:
         best = max(len(r["sgg"]) for r in longer)
         return [r for r in longer if len(r["sgg"]) == best]
+    # '구미 옥계동', '가평 청평면'처럼 시·군을 빼고 동·면을 붙여 말한 경우: '구미'·'가평'으로 시작하는 줄
+    by_stem = [r for r in rows if len(_short(r["sgg"])) >= 2 and want.startswith(_short(r["sgg"]))]
+    if by_stem:
+        best = max(len(_short(r["sgg"])) for r in by_stem)
+        hits = [r for r in by_stem if len(_short(r["sgg"])) == best]
+        # 일반구가 여러 개인 시는 동 이름에 구 이름이 들어 있으면 그 구('수원 영통동' → 영통구)
+        gu = [r for r in hits if r["sgg"] != city_of(r["sgg"]) and r["sgg"][len(city_of(r["sgg"])):-1] in want]
+        return gu or hits
     return []
 
 
