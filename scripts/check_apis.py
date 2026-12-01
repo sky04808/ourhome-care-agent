@@ -1,0 +1,164 @@
+"""실제 키로 공공데이터 API를 한 번씩 불러 보고, 코드가 쓰는 항목 이름이 응답에 있는지 확인한다.
+
+    python -m scripts.check_apis
+
+- 화면: API마다 [OK ] / [?? ](항목 이름이 다름) / [ERR](호출 실패) 한 줄
+- 파일: api_check_report.json (항목 이름과 첫 줄 예시. 키는 들어가지 않음)
+  → 이 파일을 보내 주면 기술문서와 다른 항목 이름(TODO-VERIFY)을 코드에 맞춘다.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Callable
+
+from ourhome import config
+from ourhome.client import DataClient, DataUnavailable
+from ourhome.rules import medicine
+from ourhome.sources import datagokr, neis
+
+REPORT = config.ROOT / "api_check_report.json"
+
+# 확인에 쓰는 예시 값(테스트 가족 3: 서울 강남구, 할머니 78세)
+ATPT, GU, STATION, NX, NY = "B10", "강남구", "강남구", 61, 126
+OTC, RX = "판콜에이", "울트라셋이알서방정"
+
+Fields = list  # 항목 이름 목록. 튜플은 '이 중 하나만 있으면 됨'
+
+
+def _first_school(c: DataClient) -> dict:
+    rows = [s for s in neis.schools_in_office(c, ATPT, "초등학교") if GU in (s.get("ORG_RDNMA") or "")]
+    if not rows:
+        raise DataUnavailable("NEIS", f"{GU} 초등학교를 찾지 못했어요")
+    return sorted(rows, key=lambda s: s["SD_SCHUL_CODE"])[0]
+
+
+def _lunch(c: DataClient, d: str) -> list[dict]:
+    s = _first_school(c)
+    row = neis.lunch(c, ATPT, s["SD_SCHUL_CODE"], d)
+    return [row] if row else []
+
+
+def _local(c: DataClient) -> list[dict]:
+    return datagokr.welfare_local(c, "서울특별시", GU, "006", None, 78)
+
+
+def _local_detail(c: DataClient) -> list[dict]:
+    rows = _local(c)
+    return [datagokr.welfare_local_detail(c, rows[0]["servId"])] if rows else []
+
+
+def _note_air(rows):
+    r = max(rows, key=lambda r: r.get("dataTime", ""), default={})
+    return f"최근 {r.get('dataTime')} 미세먼지 {r.get('pm10Value')} 초미세먼지 {r.get('pm25Value')}" if r else ""
+
+
+def _note_permit(rows):
+    hit = medicine.best_match(rows, OTC, "ITEM_NAME")
+    if not hit:
+        return f"'{OTC}' 제품을 못 찾음"
+    return f"{hit.get('ITEM_NAME')} 주성분: {', '.join(medicine.ingredients_of([hit])) or '(성분 항목 없음)'}"
+
+
+CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callable[[list[dict]], str] | None]] = [
+    ("NEIS 학교기본정보", lambda c, d: [_first_school(c)], ["SD_SCHUL_CODE", "SCHUL_NM", "ORG_RDNMA"],
+     lambda r: f"{r[0].get('SCHUL_NM')} {r[0].get('SD_SCHUL_CODE')}"),
+    ("NEIS 급식식단정보", _lunch, ["DDISH_NM", "MMEAL_SC_CODE"], None),
+    ("NEIS 학사일정", lambda c, d: neis.schedule(c, ATPT, _first_school(c)["SD_SCHUL_CODE"], d),
+     ["EVENT_NM", "SBTR_DD_SC_NM"], None),
+    (f"에어코리아 실시간({STATION})", lambda c, d: datagokr.air_realtime(c, STATION),
+     ["dataTime", "pm10Value", "pm25Value"], _note_air),
+    ("에어코리아 예보", lambda c, d: datagokr.air_forecast(c, d), ["informCode", "informGrade"], None),
+    (f"기상청 단기예보({NX},{NY})", lambda c, d: datagokr.kma_forecast(c, d, NX, NY),
+     ["category", "fcstDate", "fcstTime", "fcstValue"],
+     lambda r: "항목: " + ",".join(sorted({x.get("category", "") for x in r}))),
+    ("기상청 특보현황", lambda c, d: datagokr.kma_warning_status(c), ["t6"],
+     lambda r: (str(r[0].get("t6", "")).replace("\n", " / ")[:120] if r else "")),
+    (f"식약처 허가정보({OTC})", lambda c, d: datagokr.drug_permit(c, OTC),
+     ["ITEM_NAME", medicine.INGREDIENT_FIELDS], _note_permit),
+    (f"식약처 허가정보({RX})", lambda c, d: datagokr.drug_permit(c, RX),
+     ["ITEM_NAME", medicine.INGREDIENT_FIELDS],
+     lambda r: ", ".join(medicine.ingredients_of(r[:1]))),
+    (f"식약처 e약은요({OTC})", lambda c, d: datagokr.easy_drug(c, OTC), ["itemName"], None),
+    (f"DUR 병용금기({OTC})", lambda c, d: datagokr.dur(c, "병용금기", OTC),
+     ["MIXTURE_ITEM_NAME", "MIXTURE_INGR_KOR_NAME", "INGR_KOR_NAME", "PROHBT_CONTENT"], None),
+    (f"DUR 노인주의({OTC})", lambda c, d: datagokr.dur(c, "노인주의", OTC),
+     [("INGR_NAME", "INGR_KOR_NAME"), "PROHBT_CONTENT"], None),
+    (f"DUR 특정연령대금기({OTC})", lambda c, d: datagokr.dur(c, "특정연령대금기", OTC), ["PROHBT_CONTENT"], None),
+    (f"DUR 효능군중복({OTC})", lambda c, d: datagokr.dur(c, "효능군중복", OTC), ["EFFECT_NAME"],
+     lambda r: ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
+    ("복지 중앙부처(노년 78세)", lambda c, d: datagokr.welfare_central(c, "006", None, 78),
+     ["servId", "servNm", "servDgst", "inqNum", "jurMnofNm", "onapPsbltYn", "servDtlLink"], None),
+    (f"복지 지자체({GU}, 노년)", lambda c, d: _local(c),
+     ["servId", "servNm", "servDgst", "inqNum"], None),
+    ("복지 지자체 상세", lambda c, d: _local_detail(c),
+     ["lastModYmd", "enfcBgngYmd", "enfcEndYmd", "aplyMtdCn"], None),
+    ("특일 정보(12월)", lambda c, d: datagokr.holidays(c, 2026, 12), ["locdate", "isHoliday", "dateName"],
+     lambda r: ", ".join(f"{x.get('locdate')} {x.get('dateName')}" for x in r)),
+]
+
+
+def _missing(rows: list[dict], fields: Fields) -> list[str]:
+    keys = set().union(*(r.keys() for r in rows[:5])) if rows else set()
+    out = []
+    for f in fields:
+        alts = f if isinstance(f, tuple) else (f,)
+        if not any(a in keys for a in alts):
+            out.append("/".join(alts))
+    return out
+
+
+def run_checks(client: DataClient, date_iso: str, checks=CHECKS) -> tuple[list[str], dict]:
+    lines, report = [], {}
+    for name, fn, fields, note in checks:
+        try:
+            rows = fn(client, date_iso)
+        except DataUnavailable as e:
+            lines.append(f"[ERR] {name}: {e.reason}")
+            report[name] = {"ok": False, "error": e.reason}
+            continue
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            lines.append(f"[ERR] {name}: 응답 모양이 예상과 달라요 ({type(e).__name__}: {e})")
+            report[name] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            continue
+        miss = _missing(rows, fields) if rows else []
+        keys = sorted(set().union(*(r.keys() for r in rows[:5]))) if rows else []
+        sample = {k: str(v)[:150] for k, v in (rows[0].items() if rows else [])}
+        extra = ""
+        if rows and note:
+            try:
+                extra = note(rows)
+            except Exception as e:  # 메모 만들기 실패는 점검 결과에 영향 없음
+                extra = f"(메모 실패: {type(e).__name__})"
+        flag = "?? " if miss else "OK "
+        msg = f"[{flag}] {name}: {len(rows)}건"
+        if not rows:
+            msg += " (결과 0건이라 항목 이름은 확인 못 함)"
+        if miss:
+            msg += f" · 응답에 없는 항목: {', '.join(miss)}"
+        if extra:
+            msg += f" · {extra}"
+        lines.append(msg)
+        report[name] = {"ok": not miss, "count": len(rows), "missing": miss, "keys": keys, "sample": sample}
+    return lines, report
+
+
+def main() -> None:
+    if not config.neis_key():
+        print("주의: .env 의 NEIS_API_KEY 가 비어 있어요.")
+    if not config.data_go_kr_key():
+        print("주의: .env 의 DATA_GO_KR_API_KEY 가 비어 있어요(공공데이터포털 Decoding 키).")
+    today = config.today_kst()
+    client = DataClient(today, mode="live")
+    print(f"{today} 기준으로 API {len(CHECKS)}개를 차례로 불러요.\n")
+    lines, report = run_checks(client, today)
+    for line in lines:
+        print(line)
+    ok = sum(1 for v in report.values() if v.get("ok"))
+    Path(REPORT).write_text(json.dumps({"date": today, "results": report}, ensure_ascii=False, indent=1),
+                            encoding="utf-8")
+    print(f"\n{len(CHECKS)}개 중 {ok}개 정상. 자세한 내용은 {REPORT.name} 에 저장했어요(키는 들어 있지 않아요).")
+
+
+if __name__ == "__main__":
+    main()

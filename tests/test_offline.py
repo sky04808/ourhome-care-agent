@@ -15,7 +15,7 @@ from ourhome.client import DataClient, DataUnavailable
 from ourhome.rules import air_weather as aw
 from ourhome.rules import allergy, medicine, welfare
 from ourhome.sources import datagokr, neis
-from scripts import find_school
+from scripts import check_apis, find_school
 from tests.fake_api import fake_fetch
 
 SCHOOL = {"atpt": "B10", "code": "7000001", "name": "테스트초등학교"}
@@ -162,6 +162,24 @@ class FindSchoolTests(unittest.TestCase):
         found, st = find_school.search(self.client(), "B10", "2026-12-09", 4)
         self.assertEqual(found, [])
         self.assertEqual(st["with_lunch"], 0)
+
+
+class CheckApisTests(unittest.TestCase):
+    def test_all_checks_pass_on_fake_responses(self):
+        tmp = Path(tempfile.mkdtemp())
+        client = DataClient("2026-12-08", mode="live", fetcher=fake_fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+        lines, report = check_apis.run_checks(client, "2026-12-08")
+        self.assertEqual(len(lines), len(check_apis.CHECKS))
+        self.assertFalse([ln for ln in lines if ln.startswith("[ERR]")], lines)
+        self.assertIn("아세트아미노펜", report[f"식약처 허가정보({check_apis.OTC})"]["sample"]["MAIN_ITEM_INGR"])
+
+    def test_missing_field_is_flagged(self):
+        tmp = Path(tempfile.mkdtemp())
+        client = DataClient("2026-12-08", mode="live", fetcher=fake_fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+        checks = [("특일", lambda c, d: datagokr.holidays(c, 2026, 12), ["locdate", "없는항목"], None)]
+        lines, report = check_apis.run_checks(client, "2026-12-08", checks)
+        self.assertTrue(lines[0].startswith("[?? ]"))
+        self.assertEqual(report["특일"]["missing"], ["없는항목"])
 
 
 class ScenarioTests(Base):
