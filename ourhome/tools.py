@@ -289,7 +289,8 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     for rx, info in rx_info.items():
         common = medicine.overlapping(otc_ing, info["ingredients"])
         if common:
-            msg = f"‘{otc_name}’과(와) 드시는 ‘{rx}’에 같은 성분({', '.join(common)})이 들어 있어요. 함께 드시면 같은 성분을 겹쳐 드시게 돼요."
+            names = ", ".join(medicine.display_name(c) for c in common)
+            msg = f"‘{otc_name}’과(와) 드시는 ‘{rx}’에 같은 성분({names})이 들어 있어요. 함께 드시면 같은 성분을 겹쳐 드시게 돼요."
             rep.add("위험", who_name, "성분 중복", msg, "식약처 의약품 제품 허가정보(주성분)")
             findings.append(msg)
 
@@ -298,9 +299,10 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         rx_ings = {medicine.base_name(i) for info in rx_info.values() for i in info["ingredients"]}
         for r in datagokr.dur(client, "병용금기", otc_name):
             mix_item = (r.get("MIXTURE_ITEM_NAME") or "").replace(" ", "")
-            mix_ing = medicine.base_name(r.get("MIXTURE_INGR_KOR_NAME") or "")
+            # 허가정보 성분은 영어, DUR 는 한글·영어 둘 다 준다(2026-12-01 확인)
+            mix_ings = {medicine.base_name(r.get(f) or "") for f in ("MIXTURE_INGR_KOR_NAME", "MIXTURE_INGR_ENG_NAME")} - {""}
             rx_hit = next((rx for rx in rx_info if rx.replace(" ", "") in mix_item or mix_item in rx.replace(" ", "")), None)
-            if rx_hit or (mix_ing and mix_ing in rx_ings):
+            if rx_hit or (mix_ings & rx_ings):
                 msg = f"병용금기: {r.get('INGR_KOR_NAME', '')} + {r.get('MIXTURE_INGR_KOR_NAME', '')}. {medicine.short(r.get('PROHBT_CONTENT', ''))}"
                 rep.add("위험", who_name, "병용금기", msg, "식약처 DUR 병용금기")
                 findings.append(msg)
@@ -369,7 +371,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         if reg.get("ctpv") and reg.get("sgg"):
             try:
                 # 나이(age) 조건은 넣지 않는다: 2026-12-01 실제 호출에서 강남구 노년 4건이 age=78 을 더하면 0건이 됨
-                local = welfare.rank(datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None))
+                local = welfare.rank([s for s in datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None)
+                                      if welfare.fits_target(s, m, fam)])
                 picked, shown = [], 0
                 for s in local[:LOCAL_DETAIL_LIMIT]:
                     det = datagokr.welfare_local_detail(client, s["servId"])
@@ -396,7 +399,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
 
         # 중앙부처: 전국 서비스
         try:
-            central = welfare.rank(datagokr.welfare_central(client, life, target, int(age)))
+            central = welfare.rank([s for s in datagokr.welfare_central(client, life, target, int(age))
+                                    if welfare.fits_target(s, m, fam)])
             for s in central[: welfare.TOP_PER_MEMBER]:
                 key = f"{m['name']}:{s['servId']}"
                 if key in seen:

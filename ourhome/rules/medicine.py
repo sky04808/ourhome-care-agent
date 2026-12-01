@@ -26,20 +26,50 @@ def split_ingredients(text: str) -> list[str]:
     return out
 
 
+def _strip_suffixes(name: str, suffixes: tuple[str, ...]) -> str:
+    changed = True
+    while changed:  # '칼슘수화물'처럼 여러 개가 붙어 있어도 모두 뗀다
+        changed = False
+        for s in suffixes:
+            if name.endswith(s) and len(name) > len(s):
+                name, changed = name[: -len(s)], True
+    return name
+
+
 def base_name(ingredient: str) -> str:
-    name = ingredient.replace(" ", "")
-    for s in SALT_SUFFIXES:
-        if name.endswith(s) and len(name) > len(s):
-            name = name[: -len(s)]
+    name = _strip_suffixes(ingredient.replace(" ", ""), SALT_SUFFIXES)
     if name.isascii():
         name = name.lower()
         for p in EN_PREFIXES:
             if name.startswith(p) and len(name) > len(p):
                 name = name[len(p):]
-        for s in EN_SALT_SUFFIXES:
-            if name.endswith(s) and len(name) > len(s):
-                name = name[: -len(s)]
+        name = _strip_suffixes(name, EN_SALT_SUFFIXES)
     return name
+
+
+# 허가정보 08 버전의 영어 성분명을 화면에 한글로 보여 주기 위한 표(자주 쓰는 일반약·처방약 성분)
+KO_INGREDIENTS = {
+    "acetaminophen": "아세트아미노펜", "ibuprofen": "이부프로펜", "dexibuprofen": "덱시부프로펜",
+    "naproxen": "나프록센", "aspirin": "아스피린", "loxoprofen": "록소프로펜", "aceclofenac": "아세클로페낙",
+    "celecoxib": "세레콕시브", "tramadol": "트라마돌", "caffeine": "카페인",
+    "chlorpheniramine": "클로르페니라민", "dexchlorpheniramine": "덱스클로르페니라민",
+    "diphenhydramine": "디펜히드라민", "cetirizine": "세티리진", "levocetirizine": "레보세티리진",
+    "loratadine": "로라타딘", "fexofenadine": "펙소페나딘", "phenylephrine": "페닐레프린",
+    "pseudoephedrine": "슈도에페드린", "methylephedrine": "메틸에페드린", "guaifenesin": "구아이페네신",
+    "dextromethorphan": "덱스트로메토르판", "pentoxyverine": "펜톡시베린", "noscapine": "노스카핀",
+    "codeine": "코데인", "dihydrocodeine": "디히드로코데인", "ambroxol": "암브록솔", "bromhexine": "브롬헥신",
+    "acetylcysteine": "아세틸시스테인", "famotidine": "파모티딘", "omeprazole": "오메프라졸",
+    "esomeprazole": "에스오메프라졸", "amlodipine": "암로디핀", "metformin": "메트포르민",
+    "atorvastatin": "아토르바스타틴", "rosuvastatin": "로수바스타틴", "simvastatin": "심바스타틴",
+    "losartan": "로사르탄", "valsartan": "발사르탄", "warfarin": "와파린", "clopidogrel": "클로피도그렐",
+    "levothyroxine": "레보티록신", "prednisolone": "프레드니솔론", "zolpidem": "졸피뎀",
+    "alprazolam": "알프라졸람", "diazepam": "디아제팜",
+}
+
+
+def display_name(ingredient: str) -> str:
+    """화면용 성분 이름: 표에 있으면 한글, 없으면 받은 그대로."""
+    return KO_INGREDIENTS.get(base_name(ingredient), ingredient)
 
 
 def ingredients_of(rows: list[dict]) -> list[str]:

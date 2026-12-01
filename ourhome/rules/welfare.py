@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 # 한국사회보장정보원 코드표(확인 필요 TODO-VERIFY: 참고문서 코드표로 대조)
 LIFE_CODES = {"영유아": "001", "아동": "002", "청소년": "003", "청년": "004",
@@ -38,6 +39,25 @@ def target_code(member: dict, family: dict) -> str | None:
         if preferred in names:
             return TARGET_CODES[preferred]
     return None
+
+
+# 가구 상황이 맞아야 하는 대상 특성(목록 응답의 대상 이름에 이 말이 들어 있으면 그 특성으로 본다)
+SPECIFIC_TARGETS = {"장애": "장애인", "한부모": "한부모·조손", "조손": "한부모·조손", "다자녀": "다자녀",
+                    "다문화": "다문화·탈북민", "탈북": "다문화·탈북민", "보훈": "보훈대상자"}
+
+
+def member_targets(member: dict, family: dict) -> set[str]:
+    flags = list(member.get("household", [])) + list(family.get("household", []))
+    return {HOUSEHOLD_ALIASES[f] for f in flags if f in HOUSEHOLD_ALIASES}
+
+
+def fits_target(service: dict, member: dict, family: dict) -> bool:
+    """장애인·한부모처럼 특정 가구만 받는 서비스는 그 특성이 있는 구성원에게만 후보로 보여 준다.
+    소득(저소득)은 판정하지 않으므로 소득 조건만 있는 서비스는 그대로 후보로 둔다.
+    (2026-12-01 실제 응답: 중앙부처 trgterIndvdlArray, 지자체 trgterIndvdlNmArray 에 '장애인,저소득' 꼴)"""
+    raw = service.get("trgterIndvdlArray") or service.get("trgterIndvdlNmArray") or ""
+    needed = {cat for tok in re.split(r"[,/]", raw) for key, cat in SPECIFIC_TARGETS.items() if key in tok}
+    return not needed or bool(needed & member_targets(member, family))
 
 
 def is_new(last_mod_ymd: str, as_of_iso: str) -> bool:
