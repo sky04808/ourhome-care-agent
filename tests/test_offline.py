@@ -651,7 +651,8 @@ class AuditFixTests2(Base):
 
     def test_region_variants(self):
         cases = {"서울 강남구 역삼동": "강남구", "부산 해운대구 우동 123": "해운대구", "포항 북구": "포항시북구",
-                 "인천 남구": "미추홀구", "인천 동구": "제물포구", "세종시": "세종특별자치시"}
+                 "인천 남구": "미추홀구", "인천 동구": "제물포구", "세종시": "세종특별자치시",
+                 "구미 옥계동": "구미시", "경북 구미 옥계동": "구미시", "가평 청평면": "가평군", "수원 영통동": "수원시영통구"}
         for addr, sgg in cases.items():
             self.assertEqual(regions.find(None, addr)["sgg"], sgg, addr)
         with self.assertRaises(regions.RegionError) as e:
