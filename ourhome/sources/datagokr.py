@@ -12,6 +12,12 @@ from .. import config
 from ..client import DataClient, DataUnavailable
 
 OK_CODES = {"00", "0", "INFO-000", None}
+NO_DATA_CODES = {"03", "3", "003", "INFO-200"}
+
+
+def _no_data(code: str | None, msg: str | None) -> bool:
+    """데이터 없음은 오류가 아니라 0건이다. (복지 API는 'NO DATA FOUND' 를 다른 코드로 준다: 2026-12-01 확인)"""
+    return code in NO_DATA_CODES or "NO DATA" in (msg or "").upper()
 
 
 def _key() -> dict:
@@ -36,7 +42,9 @@ def _json_items(text: str, source: str) -> list[dict]:
     root = data.get("response", data)
     header = root.get("header", {})
     code = header.get("resultCode")
-    if code not in OK_CODES and code != "03":  # 03 = 데이터 없음
+    if code not in OK_CODES:
+        if _no_data(code, header.get("resultMsg")):
+            return []
         raise DataUnavailable(source, header.get("resultMsg", f"오류 코드 {code}"))
     body = root.get("body", {}) or {}
     return _as_list(body.get("items"))
@@ -65,8 +73,11 @@ def _xml_root(text: str, source: str) -> ET.Element:
 def _xml_items(text: str, source: str, item_tag: str) -> list[dict]:
     root = _xml_root(text, source)
     code = root.findtext(".//resultCode")
-    if code not in OK_CODES and code != "03":
-        raise DataUnavailable(source, root.findtext(".//resultMessage") or root.findtext(".//resultMsg") or f"오류 코드 {code}")
+    if code not in OK_CODES:
+        msg = root.findtext(".//resultMessage") or root.findtext(".//resultMsg")
+        if _no_data(code, msg):
+            return []
+        raise DataUnavailable(source, msg or f"오류 코드 {code}")
     out = []
     for el in root.iter(item_tag):
         out.append({child.tag: (child.text or "").strip() for child in el})

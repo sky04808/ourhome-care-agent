@@ -141,6 +141,32 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn("SERVICE_KEY_IS_NOT_REGISTERED_ERROR", ctx.exception.reason)
 
 
+    def test_welfare_no_data_is_empty_not_error(self):
+        text = "<response><header><resultCode>30</resultCode><resultMessage>NO DATA FOUND</resultMessage></header></response>"
+        self.assertEqual(datagokr._xml_items(text, "지자체복지서비스", "servList"), [])
+
+    def test_http_error_shows_body_without_key(self):
+        import requests
+        from ourhome import client as client_mod
+
+        class Resp:
+            status_code = 400
+            text = "<error>bad request serviceKey=SECRET123</error>"
+
+        def boom(*a, **k):
+            raise requests.HTTPError(response=Resp())
+        orig_get, orig_sleep = client_mod.requests.get, client_mod.time.sleep
+        client_mod.requests.get, client_mod.time.sleep = boom, lambda s: None
+        try:
+            with self.assertRaises(DataUnavailable) as ctx:
+                client_mod._http_get("https://x/getDrugPrdtPrmsnInq08", {"serviceKey": "SECRET123"})
+        finally:
+            client_mod.requests.get, client_mod.time.sleep = orig_get, orig_sleep
+        self.assertIn("HTTP 400", ctx.exception.reason)
+        self.assertIn("bad request", ctx.exception.reason)
+        self.assertNotIn("SECRET123", ctx.exception.reason)
+
+
 class FindSchoolTests(unittest.TestCase):
     def client(self):
         tmp = Path(tempfile.mkdtemp())
