@@ -861,6 +861,22 @@ class ToolCheckFindingsTests(Base):
         desc = [i["text"] for i in out["items"] if i["topic"] == "약 설명"]
         self.assertEqual(len(desc), 1)
         self.assertIn("상자 설명서나 약사님께", desc[0])
-        out = tools.check_medicine(otc_name="tylenol", members=[{"name": "엄마", "age": 40}])
+        out = tools.check_medicine(otc_name="xyzcold", members=[{"name": "엄마", "age": 40}])
         self.assertTrue(any("한글 제품명" in i["text"] for i in out["items"]))
+
+    def test_english_drug_name(self):
+        out = tools.check_medicine(otc_name="Pancold A", members=[{"name": "엄마", "age": 40}])
+        self.assertTrue(any("한글 제품명" in i["text"] for i in out["items"]))  # 표에 없는 영어 이름
+        from ourhome.rules import medicine
+        self.assertEqual(medicine.korean_name("Tylenol 500"), "타이레놀")
+        self.assertEqual(medicine.korean_name("Acetaminophen"), "아세트아미노펜")
+        self.assertIsNone(medicine.korean_name("판콜에이"))
+        medicine.EN_BRANDS["pancold"] = "판콜에이"  # 가짜 API 에 있는 약으로 끝까지 확인
+        try:
+            out = tools.check_medicine(otc_name="pancold", members=[{"name": "엄마", "age": 40}])
+        finally:
+            del medicine.EN_BRANDS["pancold"]
+        texts = [i["text"] for i in out["items"]]
+        self.assertTrue(any("영어 이름 ‘pancold’ 대신 국내 제품명 ‘판콜에이’로" in t for t in texts))
+        self.assertFalse(any("찾을 수 없는 약" in t for t in texts))
 

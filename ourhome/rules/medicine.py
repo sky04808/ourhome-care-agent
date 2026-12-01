@@ -69,6 +69,30 @@ KO_INGREDIENTS = {
 }
 
 
+# 영어로 부르는 상비약 상표 → 국내 허가 제품명 앞부분(허가정보 검색어). 판정이 아니라 이름 바꾸기만 한다
+EN_BRANDS = {
+    "tylenol": "타이레놀", "advil": "애드빌", "aspirin": "아스피린", "zyrtec": "지르텍", "claritin": "클라리틴",
+    "allegra": "알레그라", "gaviscon": "개비스콘", "dulcolax": "둘코락스", "smecta": "스멕타", "theraflu": "테라플루",
+    "actifed": "액티피드", "buscopan": "부스코판", "fucidin": "후시딘", "madecassol": "마데카솔", "bactroban": "박트로반",
+    "voltaren": "볼타렌", "ketotop": "케토톱", "tantum": "탄툼", "panadol": "파나돌", "strepsils": "스트렙실",
+    "fexofenadine": "펙소페나딘", "cetirizine": "세티리진", "loratadine": "로라타딘", "loperamide": "로페라미드",
+    "naproxen": "나프록센", "dexibuprofen": "덱시부프로펜", "bisacodyl": "비사코딜", "simethicone": "시메티콘",
+    "paracetamol": "아세트아미노펜", "diphenhydramine": "디펜히드라민",
+}
+
+
+def korean_name(name: str) -> str | None:
+    """영어로 쓴 약 이름이면 한글 검색어로('Tylenol' → '타이레놀', 'Tylenol 500' → '타이레놀'). 아니면 None."""
+    n = (name or "").strip().lower()
+    if not n or not re.fullmatch(r"[a-z0-9 .\-]+", n):
+        return None
+    for key in (n.replace(" ", ""), n.split()[0]):
+        hit = EN_BRANDS.get(key) or KO_INGREDIENTS.get(key)
+        if hit:
+            return hit
+    return None
+
+
 def topic_particle(word: str) -> str:
     """'클로르페니라민은', '카페인은' / '코데인은'처럼 받침에 맞는 은·는."""
     return word + josa(word, "은/는")
@@ -99,6 +123,9 @@ def normalize_drug_name(name: str) -> str:
 def search_variants(name: str) -> list[str]:
     """허가정보 검색어 후보: 그대로 → 밀리그램/밀리그람 바꾼 것 → 용량 앞 제품명(예: 노바스크정)."""
     out = [name.strip()]
+    ko = korean_name(name)
+    if ko:  # 영어 이름은 한글 제품명으로 먼저 찾는다
+        out.insert(0, ko)
     if "밀리그램" in name:
         out.append(name.replace("밀리그램", "밀리그람"))
     elif "밀리그람" in name:

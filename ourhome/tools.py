@@ -304,7 +304,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
 def _permit(client: DataClient, name: str) -> dict | None:
     """이름 표기가 조금 달라도 찾는다(밀리그램/밀리그람, 용량 띄어쓰기 등). 첫 검색에서 찾으면 더 부르지 않는다."""
     for q in medicine.search_variants(name):
-        hit = medicine.best_match(datagokr.drug_permit(client, q), name, "ITEM_NAME")
+        hit = medicine.best_match(datagokr.drug_permit(client, q), q, "ITEM_NAME")
         if hit:
             return hit
     return None
@@ -345,6 +345,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    as_of: str | None = None) -> dict:
     otc_name = (otc_name or "").strip() or None
     member_name = str(member_name or "").strip() or None
+    asked_as = None
+    if otc_name and medicine.korean_name(otc_name):  # 'Tylenol' → '타이레놀'로 찾고 그렇게 말한다
+        asked_as, otc_name = otc_name, medicine.korean_name(otc_name)
     if otc_name and not family_id and not members:
         # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
         members = [{"name": member_name or "가족"}]
@@ -399,6 +402,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 "식약처 의약품 제품 허가정보·e약은요")
         return rep.done()
 
+    if asked_as:
+        rep.add("참고", who_name, "약 이름", f"영어 이름 ‘{asked_as}’ 대신 국내 제품명 ‘{otc_name}’{josa(otc_name, '으로/로')} 찾았어요.",
+                "영어 상표·성분 이름 표")
     otc_ing = medicine.ingredients_of([permit]) if permit else []
     findings: list[str] = []
 
