@@ -156,6 +156,8 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             except DataUnavailable as e:
                 rep.fail(e, "학교 정보")
                 continue
+        # 학교 이름을 함께 보여 줘야 어느 학교 결과인지 안다('옥계중' 검색 → '옥계중학교')
+        school = sch.get("name") or "학교"
         try:
             events = neis.schedule(client, sch["atpt"], sch["code"], date)
         except DataUnavailable as e:
@@ -165,10 +167,11 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
         for e in events:
             name = (e.get("EVENT_NM") or "").strip()
             if name and name != "해당없음":
-                rep.add("참고", m["name"], "학사일정", f"오늘 학교 일정: {name}", "NEIS 학사일정")
+                rep.add("참고", m["name"], "학사일정", f"{school}: 오늘 학교 일정은 {name}", "NEIS 학사일정", school=school)
         if closed:
             why = (closed[0].get("EVENT_NM") or "").strip() or "휴업일"
-            rep.add("참고", m["name"], "급식", f"오늘은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정")
+            rep.add("참고", m["name"], "급식", f"{school}: 오늘은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정",
+                    school=school)
             continue
         try:
             meal = neis.lunch(client, sch["atpt"], sch["code"], date)
@@ -176,11 +179,12 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             rep.fail(e, "급식")
             continue
         if meal is None:
-            rep.add("참고", m["name"], "급식", "학교가 아직 이날 식단을 올리지 않았어요.", "NEIS 급식식단정보")
+            rep.add("참고", m["name"], "급식", f"{school}: 학교가 아직 이날 식단을 올리지 않았어요.", "NEIS 급식식단정보",
+                    school=school)
             continue
         dishes = allergy.parse_neis_dishes(meal.get("DDISH_NM", ""))
-        rep.add("참고", m["name"], "급식", "오늘 급식: " + ", ".join(d["name"] for d in dishes),
-                "NEIS 급식식단정보", dishes=dishes)
+        rep.add("참고", m["name"], "급식", f"{school} 오늘 급식: " + ", ".join(d["name"] for d in dishes),
+                "NEIS 급식식단정보", dishes=dishes, school=school)
         known, unknown = allergy.split_known(m.get("allergies") or [])
         _unknown_allergy(rep, m, unknown, "급식 알레르기")
         if known:

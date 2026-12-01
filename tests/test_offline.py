@@ -425,7 +425,7 @@ class ScenarioTests(Base):
         self.assertIn("기독탄신일 공휴일이라 급식이 없어요.", self.texts(xmas, "급식"))
 
         march = tools.check_school_meal("2027-03-02", 3, family3_with_school(), member_name="아들")
-        self.assertIn("학교가 아직 이날 식단을 올리지 않았어요.", self.texts(march, "급식"))
+        self.assertTrue(any(t.endswith("학교가 아직 이날 식단을 올리지 않았어요.") for t in self.texts(march, "급식")))
 
     def test_s7_daycare_pasted_menu(self):
         r = tools.check_school_meal(family_id=2, member_name="아들",
