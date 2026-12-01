@@ -62,7 +62,9 @@ def _as_list(value) -> list[str]:
         return []
     if isinstance(value, str):
         return [v.strip() for v in value.replace("·", ",").split(",") if v.strip()]
-    return [str(v).strip() for v in value if str(v).strip()]
+    if not isinstance(value, (list, tuple, set)):
+        value = [value]
+    return [str(v).strip() for v in value if v is not None and str(v).strip()]
 
 
 def _normalize_member(m, index: int) -> dict:
@@ -98,9 +100,8 @@ def _normalize_member(m, index: int) -> dict:
 def _check_age(m: dict) -> None:
     """나이는 숫자로 맞춘다('9', '9세' → 9). 알 수 없으면 지어내지 않고 되묻는다."""
     age = m.get("age")
-    if age is None or isinstance(age, bool):
-        if isinstance(age, bool):
-            m.pop("age")
+    if age is None or isinstance(age, bool) or (isinstance(age, str) and not age.strip()):
+        m.pop("age", None)  # 비어 있으면 모르는 나이로 둔다(지어내지 않음)
         return
     if isinstance(age, (int, float)):
         n = int(age)
@@ -114,12 +115,22 @@ def _check_age(m: dict) -> None:
     m["age"] = n
 
 
+def labels(members: list[dict]) -> str:
+    """'아들, 딸' — 같은 호칭이 둘 이상이면 나이를 붙여 '아들(9세), 아들(24세)'처럼 구분한다."""
+    names = [m.get("name", "") for m in members]
+    out = []
+    for m in members:
+        n = m.get("name", "")
+        out.append(f"{n}({m['age']}세)" if names.count(n) > 1 and m.get("age") is not None else n)
+    return ", ".join(out)
+
+
 def find_member(fam: dict, name: str | None) -> list[dict]:
-    name = (name or "").strip()
+    name = str(name or "").strip()
     if not name:
         return fam["members"]
     hit = [m for m in fam["members"] if m.get("name") == name]
     if not hit:
-        names = ", ".join(m.get("name", "") for m in fam["members"])
+        names = labels(fam["members"])
         raise ValueError(f"'{name}'{josa(name, '이라는/라는')} 가족 구성원이 없어요. 지금 가족: {names}")
     return hit

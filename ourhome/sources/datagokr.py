@@ -9,7 +9,7 @@ import json
 import xml.etree.ElementTree as ET
 
 from .. import config
-from ..client import DataClient, DataUnavailable
+from ..client import DataClient, DataUnavailable, clean_rows
 
 OK_CODES = {"00", "0", "INFO-000", None}
 NO_DATA_CODES = {"03", "3", "003", "INFO-200"}
@@ -29,8 +29,10 @@ def _as_list(items) -> list[dict]:
         return []
     if isinstance(items, dict):
         inner = items.get("item", items)
-        return inner if isinstance(inner, list) else [inner]
-    return list(items)
+        return clean_rows(inner if isinstance(inner, list) else [inner])
+    if isinstance(items, list):
+        return clean_rows(items)
+    return []
 
 
 def _json_items(text: str, source: str) -> list[dict]:
@@ -39,14 +41,21 @@ def _json_items(text: str, source: str) -> list[dict]:
     except json.JSONDecodeError as e:
         # 키 오류 등은 XML로 오는 경우가 많다
         raise DataUnavailable(source, _xml_error(text) or "응답 형식 오류") from e
-    root = data.get("response", data)
-    header = root.get("header", {})
+    root = data.get("response", data) if isinstance(data, dict) else None
+    if not isinstance(root, dict):
+        raise DataUnavailable(source, "응답 형식 오류")
+    header = root.get("header") if isinstance(root.get("header"), dict) else {}
     code = header.get("resultCode")
+    if isinstance(code, (dict, list)):
+        raise DataUnavailable(source, "응답 형식 오류")
+    code = None if code is None else str(code)  # 기관에 따라 숫자 0 으로 오기도 한다
+    msg = header.get("resultMsg")
+    msg = msg.strip() if isinstance(msg, str) else ""
     if code not in OK_CODES:
-        if _no_data(code, header.get("resultMsg")):
+        if _no_data(code, msg):
             return []
-        raise DataUnavailable(source, header.get("resultMsg", f"오류 코드 {code}"))
-    body = root.get("body", {}) or {}
+        raise DataUnavailable(source, msg or f"오류 코드 {code}")
+    body = root.get("body") if isinstance(root.get("body"), dict) else {}
     return _as_list(body.get("items"))
 
 

@@ -683,3 +683,50 @@ class AuditFixTests2(Base):
                             cache_root=self.tmp / "cache", live_fallback=False)
         with self.assertRaises(DataUnavailable):
             datagokr.drug_permit(strict, "판콜에이")
+
+
+class AuditFixTests3(Base):
+    """2026-12-02 3차 점검(입력 조합·망가진 응답 자동 대입)."""
+
+    def test_odd_member_values(self):
+        fam = families.resolve(None, [{"name": "아들", "age": "", "allergies": [None, "땅콩"]}])
+        self.assertNotIn("age", fam["members"][0])
+        self.assertEqual(fam["members"][0]["allergies"], ["땅콩"])
+        self.assertEqual(families.find_member(families.resolve(3), " 엄마")[0]["name"], "엄마")
+        with self.assertRaises(ValueError):
+            tools.check_medicine(otc_name="판콜에이", member_name=123, as_of="2026-12-08", family_id=3)
+
+    def test_same_label_twice_shows_age(self):
+        m = [{"name": "아들", "age": 9}, {"name": "아들", "age": 24}]
+        self.assertEqual(families.labels(m), "아들(9세), 아들(24세)")
+
+    def test_digit_particle(self):
+        from ourhome.korean import josa
+        self.assertEqual(josa("구성원2", "이/가"), "가")
+        self.assertEqual(josa("구성원1", "이/가"), "이")
+
+    def test_broken_api_rows_do_not_crash(self):
+        rows = datagokr._as_list({"item": [{"a": None, "b": 3, "c": {"x": 1}}, "쓰레기", None]})
+        self.assertEqual(rows, [{"a": "", "b": "3", "c": ""}])
+        self.assertEqual(datagokr._json_items('{"response":{"header":{"resultCode":0},"body":{"items":""}}}', "x"), [])
+        s = aw.forecast_summary([{"fcstDate": "20261208", "fcstTime": "0900", "category": "PTY"}], "2026-12-08", 7)
+        self.assertEqual(s["pty"], [])
+        self.assertIsNone(aw.rain_advice({"pty": ["9"], "pop_max": 0}))
+
+    def test_server_turns_unexpected_errors_into_korean(self):
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from ourhome import server
+
+        def boom():
+            raise KeyError("x")
+        with self.assertRaises(ToolError) as e:
+            server._run(boom)
+        self.assertIn("공공데이터 응답을 처리하지 못했어요", str(e.exception))
+
+    def test_ping_server_reads_mcp2_result(self):
+        from types import SimpleNamespace
+
+        from scripts import ping_server
+        res = SimpleNamespace(structured_content={"items": [1], "errors": []}, content=[])
+        self.assertEqual(ping_server.summarize(res)["items"], [1])

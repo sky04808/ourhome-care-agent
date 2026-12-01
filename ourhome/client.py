@@ -48,6 +48,21 @@ def request_key(url: str, params: dict) -> str:
 DATELESS_SOURCES = {"mfds", "neis", "welfare", "kasi"}
 DATELESS_URL_PARTS = ("MsrstnInfoInqireSvc",)
 
+def clean_rows(items) -> list[dict]:
+    """기관 응답의 항목을 '글자 값만 있는 dict 목록'으로 맞춘다.
+
+    빈 값(None), 숫자, 예상 밖의 목록·dict 가 섞여 와도 판정 코드가 멈추지 않게 한다.
+    (값이 비면 빈 글자로, 숫자는 글자로. 안쪽에 목록·dict 가 오면 그 칸은 비운다)
+    """
+    out = []
+    for row in items or []:
+        if not isinstance(row, dict):
+            continue
+        out.append({str(k): ("" if v is None or isinstance(v, (dict, list)) else str(v).strip())
+                    for k, v in row.items()})
+    return out
+
+
 Fetcher = Callable[[str, dict], str]
 # 응답이 기관 오류(키 오류, 필수값 누락 등)이면 DataUnavailable 을 내는 함수
 Checker = Callable[[str], object]

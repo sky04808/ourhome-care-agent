@@ -93,8 +93,8 @@ def forecast_summary(items: list[dict], date_iso: str, hour: int) -> dict | None
     tmp = _num(val("TMP", morning))
     tmn, tmx = _num(val("TMN")), _num(val("TMX"))
     daytime = [i for i in day if "0700" <= i.get("fcstTime", "") <= "1800"]
-    pop = max((_num(i["fcstValue"]) or 0 for i in daytime if i.get("category") == "POP"), default=0)
-    pty = sorted({i["fcstValue"] for i in daytime if i.get("category") == "PTY" and i["fcstValue"] != "0"})
+    pop = max((_num(i.get("fcstValue")) or 0 for i in daytime if i.get("category") == "POP"), default=0)
+    pty = sorted({i.get("fcstValue") or "0" for i in daytime if i.get("category") == "PTY"} - {"0"})
     return {"tmp_morning": tmp, "tmn": tmn, "tmx": tmx, "pop_max": pop, "pty": pty}
 
 
@@ -119,8 +119,9 @@ def clothing(temp: float | None) -> str | None:
 
 def rain_advice(summary: dict) -> str | None:
     if summary["pty"]:
-        kinds = "·".join(PTY_NAMES.get(p, p) for p in summary["pty"])
-        return f"낮에 {kinds} 예보가 있어요. 우산을 챙겨 주세요."
+        kinds = "·".join(dict.fromkeys(PTY_NAMES[p] for p in summary["pty"] if p in PTY_NAMES))
+        if kinds:
+            return f"낮에 {kinds} 예보가 있어요. 우산을 챙겨 주세요."
     if summary["pop_max"] >= 60:
         return f"낮 강수확률이 {int(summary['pop_max'])}%예요. 우산을 챙겨 주세요."
     return None

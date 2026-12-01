@@ -288,6 +288,7 @@ def nearest_stations(stations: list[dict], lat: float, lon: float, limit: int = 
 def pick_school(rows: list[dict], name: str, region: dict | None) -> dict:
     """NEIS 학교 검색 결과에서 한 곳을 고른다. 같은 이름이 여러 곳이면 사는 지역으로 좁힌다."""
     target = _squash(name)
+    rows = [r for r in rows if r.get("ATPT_OFCDC_SC_CODE") and r.get("SD_SCHUL_CODE") and r.get("SCHUL_NM")]
     exact = [r for r in rows if _squash(r.get("SCHUL_NM")) == target] or rows
     reg = region or {}
     if len(exact) > 1 and reg.get("ctpv"):
