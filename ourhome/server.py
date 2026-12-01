@@ -10,6 +10,7 @@ import os
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import config, tools
 
@@ -18,6 +19,17 @@ INSTRUCTIONS = (
     "일반약 병용, 가족 지원 후보를 공공데이터와 규칙으로 판정한다. 결과의 level(위험/할 일/참고)과 "
     "text, source 는 바꾸지 말고 그대로 전달한다. 기준일(as_of)을 받은 대화에서는 모든 도구에 같은 as_of 를 넘긴다."
 )
+
+def _run(fn, *args):
+    """도구가 낸 안내 문구(ValueError, 예: '어느 시·도인지 알려 주세요')를 모델이 그대로 읽게 한다.
+
+    그냥 두면 MCP SDK 가 'Error executing tool …'으로 가려 버려 모델이 사용자에게 되물을 수 없다.
+    """
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+
 
 server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructions=INSTRUCTIONS, version="0.1.0")
 
@@ -36,7 +48,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
     유치원·어린이집은 pasted_menu(보호자가 붙여넣은 식단 글)를 재료 사전과 대조한다.
     as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때.
     학교는 이름만 넘기면 전국 NEIS 학교 목록에서 찾는다. 같은 이름이 여러 곳이면 region 으로 좁힌다."""
-    return tools.check_school_meal(as_of, family_id, members, member_name, pasted_menu, region)
+    return _run(tools.check_school_meal, as_of, family_id, members, member_name, pasted_menu, region)
 
 
 @server.tool(name="check_air_weather", title="질환별 공기·날씨 안내")
@@ -47,7 +59,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
     천식·아토피 등이 있는 구성원은 한 단계 엄격한 기준을 적용한다.
     region: 전국 어디든 {ctpv:'부산광역시', sgg:'해운대구'} 또는 {address:'부산 해운대구'}만 넘기면
     격자·측정소·특보 구역은 서버가 공식 표로 찾는다."""
-    return tools.check_air_weather(as_of, family_id, members, region)
+    return _run(tools.check_air_weather, as_of, family_id, members, region)
 
 
 @server.tool(name="check_medicine", title="일반약 병용 확인")
@@ -57,7 +69,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     """otc_name(사려는 일반약)을 구성원의 처방약과 비교해 같은 주성분 중복, DUR 병용금기·노인주의·
     연령금기·효능군 중복을 확인하고 약사에게 보여줄 메모를 만든다.
     otc_name 없이 부르면 오늘 드실 약 시간표와 약 이름 확인만 한다. 진단·용량 판단은 하지 않는다."""
-    return tools.check_medicine(otc_name, member_name, family_id, members, as_of)
+    return _run(tools.check_medicine, otc_name, member_name, family_id, members, as_of)
 
 
 @server.tool(name="find_family_support", title="가족 지원 찾기")
@@ -67,7 +79,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     """구성원마다 나이·가구상황·지역 조건에 맞는 중앙부처·지자체 복지서비스 후보를 찾는다.
     지자체 서비스의 최종수정일이 기준일 7일 안이면 new=true(새 지원)로 표시한다.
     소득 등 세부 선정기준은 판정하지 않는다. region: {ctpv:'경기도', sgg:'수원시'}처럼 시도·시군구 이름."""
-    return tools.find_family_support(as_of, family_id, members, region, member_name)
+    return _run(tools.find_family_support, as_of, family_id, members, region, member_name)
 
 
 @server.custom_route("/health", methods=["GET"], include_in_schema=False)

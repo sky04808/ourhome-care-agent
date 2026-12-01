@@ -11,6 +11,7 @@ import json
 from functools import lru_cache
 
 from . import config, regions
+from .korean import josa
 
 
 @lru_cache(maxsize=1)
@@ -40,10 +41,73 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
     if fam.get("region"):
         fam["region"] = regions.complete(fam["region"])
     if household is not None:
-        fam["household"] = list(household)
+        fam["household"] = _as_list(household)
     if not fam.get("members"):
         raise ValueError("가족 구성원 정보가 없어요. 테스트 가족 번호나 구성원 정보를 알려 주세요.")
+    fam["members"] = [_normalize_member(m, i) for i, m in enumerate(fam["members"], 1)]
+    fam["household"] = _as_list(fam.get("household"))
     return fam
+
+
+LIST_FIELDS = ("allergies", "conditions", "household")
+
+
+def _as_list(value) -> list[str]:
+    """'땅콩' 이나 '땅콩, 우유' 처럼 글자로 와도 목록으로. (글자 그대로 두면 한 글자씩 비교하게 됨)"""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [v.strip() for v in value.replace("·", ",").split(",") if v.strip()]
+    return [str(v).strip() for v in value if str(v).strip()]
+
+
+def _normalize_member(m, index: int) -> dict:
+    """모델이 넘긴 구성원 모양이 조금 달라도(글자 하나, 목록 대신 글자 등) 같은 판정이 나오게 맞춘다."""
+    if isinstance(m, str):
+        m = {"name": m}
+    if not isinstance(m, dict):
+        raise ValueError("구성원 정보는 {name, age, …} 모양으로 알려 주세요.")
+    m = dict(m)
+    m["name"] = str(m.get("name") or f"구성원{index}").strip()
+    for f in LIST_FIELDS:
+        if f in m:
+            m[f] = _as_list(m[f])
+    if isinstance(m.get("school"), str):
+        m["school"] = {"name": m["school"]} if m["school"].strip() else {}
+    if "medicines" in m:
+        meds = m["medicines"]
+        if isinstance(meds, (str, dict)):
+            meds = [meds]
+        fixed = []
+        for d in meds or []:
+            if isinstance(d, str):
+                d = {"name": d}
+            if isinstance(d, dict) and d.get("name"):
+                d = dict(d)
+                d["times"] = _as_list(d.get("times"))
+                fixed.append(d)
+        m["medicines"] = fixed
+    _check_age(m)
+    return m
+
+
+def _check_age(m: dict) -> None:
+    """나이는 숫자로 맞춘다('9', '9세' → 9). 알 수 없으면 지어내지 않고 되묻는다."""
+    age = m.get("age")
+    if age is None or isinstance(age, bool):
+        if isinstance(age, bool):
+            m.pop("age")
+        return
+    if isinstance(age, (int, float)):
+        n = int(age)
+    else:
+        digits = "".join(ch for ch in str(age) if ch.isdigit())
+        if not digits:
+            raise ValueError(f"{m.get('name', '구성원')}의 나이를 숫자로 알려 주세요. 예) 10")
+        n = int(digits)
+    if not 0 <= n <= 120:
+        raise ValueError(f"{m.get('name', '구성원')}의 나이({age})를 다시 확인해 주세요.")
+    m["age"] = n
 
 
 def find_member(fam: dict, name: str | None) -> list[dict]:
@@ -51,5 +115,6 @@ def find_member(fam: dict, name: str | None) -> list[dict]:
         return fam["members"]
     hit = [m for m in fam["members"] if m.get("name") == name]
     if not hit:
-        raise ValueError(f"'{name}'이라는 가족 구성원이 없어요.")
+        names = ", ".join(m.get("name", "") for m in fam["members"])
+        raise ValueError(f"'{name}'{josa(name, '이라는/라는')} 가족 구성원이 없어요. 지금 가족: {names}")
     return hit

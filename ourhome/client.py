@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -116,7 +118,10 @@ class DataClient:
 
         cached = self.cache_dir / f"{cache_key or key}.json"
         if self.mode != "record" and cached.exists():
-            return json.loads(cached.read_text(encoding="utf-8"))["body"]
+            try:
+                return json.loads(cached.read_text(encoding="utf-8"))["body"]
+            except (ValueError, KeyError, OSError):
+                pass  # 깨진 캐시 파일은 무시하고 새로 받는다
 
         body = self.fetcher(url, params)
         if check is not None:
@@ -130,5 +135,8 @@ class DataClient:
         }
         target = snap if self.mode == "record" else cached
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        # 동시에 여러 요청이 같은 파일을 쓰더라도 반쯤 쓴 파일을 읽지 않도록 임시 파일에 쓴 뒤 바꿔 끼운다
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, target)
         return body
