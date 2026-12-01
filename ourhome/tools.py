@@ -303,20 +303,34 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
 # ---------------------------------------------------------------------------
 def _permit(client: DataClient, name: str) -> dict | None:
     """이름 표기가 조금 달라도 찾는다(밀리그램/밀리그람, 용량 띄어쓰기 등). 첫 검색에서 찾으면 더 부르지 않는다."""
+    err = None
     for q in medicine.search_variants(name):
-        hit = medicine.best_match(datagokr.drug_permit(client, q), q, "ITEM_NAME")
+        try:
+            hit = medicine.best_match(datagokr.drug_permit(client, q), q, "ITEM_NAME")
+        except DataUnavailable as e:  # 한 검색어에서 서버 오류가 나도 다른 쓰는 법으로 계속 찾아본다
+            err = err or e
+            continue
         if hit:
             return hit
+    if err:
+        raise err
     return None
 
 
 def _easy(client: DataClient, name: str, permit: dict | None) -> dict | None:
     """e약은요 설명. 띄어쓰기를 달리 쓴 이름, 허가정보에서 찾은 정식 제품명으로도 찾아본다."""
     tries = medicine.search_variants(name) + ([permit["ITEM_NAME"]] if permit and permit.get("ITEM_NAME") else [])
+    err = None
     for q in dict.fromkeys(tries):
-        hit = medicine.best_match(datagokr.easy_drug(client, q), q, "itemName")
+        try:
+            hit = medicine.best_match(datagokr.easy_drug(client, q), q, "itemName")
+        except DataUnavailable as e:
+            err = err or e
+            continue
         if hit:
             return hit
+    if err and not permit:
+        raise err
     return None
 
 

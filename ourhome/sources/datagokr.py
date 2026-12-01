@@ -139,7 +139,19 @@ def kma_warning_status(client: DataClient) -> list[dict]:
 
 
 # --- 식약처 -----------------------------------------------------------------
+def _drug_query(name: str) -> str:
+    """식약처 약 검색어로 보낼 이름. 이름에 '%'가 있으면 식약처 서버가 'System Error'를 낸다
+    (2026-12-02 실제 400개 점검: 실패 9건이 모두 '1%', '0.7%' 같은 이름). 검색은 이름 일부로도 찾으므로
+    '%' 앞까지만 보낸다('라미실덤겔1%(테르비나핀)' → '라미실덤겔1'). 고르는 일은 원래 이름으로 한다."""
+    name = (name or "").strip()
+    if "%" not in name:
+        return name
+    head = name.split("%", 1)[0].strip()
+    return head if len(head) >= 2 else name.replace("%", "")
+
+
 def easy_drug(client: DataClient, name: str) -> list[dict]:
+    name = _drug_query(name)
     text = client.get("mfds", config.EASY_DRUG, {
         **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "itemName": name,
     }, check=lambda t: _json_items(t, "식약처 e약은요"))
@@ -147,6 +159,7 @@ def easy_drug(client: DataClient, name: str) -> list[dict]:
 
 
 def drug_permit(client: DataClient, name: str) -> list[dict]:
+    name = _drug_query(name)
     text = client.get("mfds", config.DRUG_PERMIT, {
         **_key(), "type": "json", "numOfRows": 100, "pageNo": 1, "item_name": name,  # 상표만 물으면 20건을 넘는 일이 많다
     }, check=lambda t: _json_items(t, "식약처 허가정보"))
@@ -165,7 +178,7 @@ def dur(client: DataClient, kind: str, item_name: str | None, rows: int = 100) -
     """item_name 이 None 이면 조건 없이 앞쪽 몇 건(점검용: 제품명이 어떤 모양인지 보려고)."""
     params = {**_key(), "type": "json", "numOfRows": rows, "pageNo": 1}
     if item_name:
-        params["itemName"] = item_name
+        params["itemName"] = _drug_query(item_name)
     text = client.get("mfds", f"{config.DUR_BASE}/{DUR_OPS[kind]}", params,
                       check=lambda t: _json_items(t, f"식약처 DUR({kind})"))
     return _json_items(text, f"식약처 DUR({kind})")

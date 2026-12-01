@@ -1068,3 +1068,34 @@ class DurIngredientDataTests(unittest.TestCase):
         for en, ko in (("Zolpidem Tartrate", "졸피뎀"), ("Bepotastine Besilate", "베포타스틴"),
                        ("Dextromethorphan Hydrobromide", "덱스트로메토르판"), ("Doxylamine Succinate", "독시라민")):
             self.assertEqual(medicine.korean_ingredient(en), ko)
+
+
+class PercentDrugNameTests(Base):
+    """이름에 '%'가 든 약: 식약처 서버가 System Error 를 내므로 '%' 앞까지만 보낸다(2026-12-02 실제 확인)."""
+
+    def test_query_cut_before_percent(self):
+        from ourhome.sources.datagokr import _drug_query
+        self.assertEqual(_drug_query("라미실덤겔1%(테르비나핀)"), "라미실덤겔1")
+        self.assertEqual(_drug_query("타이레놀정500밀리그람"), "타이레놀정500밀리그람")
+        self.assertEqual(_drug_query("1%연고"), "1연고")
+
+    def test_percent_name_found_and_server_error_falls_through(self):
+        sent = []
+
+        def fetch(url, params):
+            if "getDrugPrdtPrmsnInq" in url:
+                q = params.get("item_name", "")
+                sent.append(q)
+                if "%" in q or q == "라미실덤겔1":  # 실제 서버처럼 '%'는 오류, 첫 검색어도 일부러 오류
+                    return json.dumps({"header": {"resultCode": "99", "resultMsg": "System Error!!"}})
+                rows = [{"ITEM_SEQ": "1", "ITEM_NAME": "라미실덤겔1%(테르비나핀)", "ITEM_INGR_NAME": "Terbinafine"}]
+                return json.dumps({"header": {"resultCode": "00"}, "body": {"items": [r for r in rows if q in r["ITEM_NAME"]],
+                                                                         "totalCount": 1}}, ensure_ascii=False)
+            return fake_fetch(url, params)
+
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch, snapshot_root=self.tmp / "s3",
+                                                    cache_root=self.tmp / "c3")
+        r = tools.check_medicine(otc_name="라미실덤겔1%(테르비나핀)", members=[{"name": "엄마", "age": 40}])
+        self.assertFalse(any("%" in q for q in sent), sent)
+        self.assertFalse(any("찾을 수 없는 약" in it["text"] for it in r["items"]), r)
+        self.assertTrue(any("라미실덤겔" in it["text"] for it in r["items"]), r)
