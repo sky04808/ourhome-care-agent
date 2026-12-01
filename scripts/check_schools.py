@@ -64,6 +64,8 @@ def _pick(index: NameIndex, query: str, region: dict | None) -> tuple[str, dict 
         return "picked", regions.pick_school(index.search(query), query, region)
     except regions.RegionError as e:
         return ("asked" if "여러 곳" in str(e) else "notfound"), None
+    except Exception as e:  # noqa: BLE001  # 점검이 멈추지 않게
+        return f"error {type(e).__name__}: {e}", None
 
 
 def audit(rows: list[dict]) -> dict:
@@ -90,9 +92,12 @@ def audit(rows: list[dict]) -> dict:
         key = " ".join(addr.split()[:3])
         if key not in region_cache:
             try:
-                region_cache[key] = (regions.complete({"address": key}), "")
+                got = regions.complete({"address": key}) if key else {}
+                region_cache[key] = (got, "") if got.get("ctpv") else (None, "NEIS 주소가 비어 있음")
             except regions.RegionError as e:
                 region_cache[key] = (None, str(e))
+            except Exception as e:  # noqa: BLE001  # 점검이 중간에 멈추지 않게, 예상 못 한 오류도 문제로 모은다
+                region_cache[key] = (None, f"예상 못 한 오류 {type(e).__name__}: {e}")
         reg, err = region_cache[key]
         if reg is None:
             kind = "개편 전 주소라 되물음(정상: 인천 중구·서구)" if "나뉘었어요" in err else "주소로 지역을 못 찾음"
