@@ -332,7 +332,7 @@ def _dur_by_ingredient(client: DataClient, kind: str, ingredient: str) -> list[d
     - 판콜에이내복액 같은 복합 일반약은 노인주의 품목 목록에 없다(품목기준코드로도 0건).
     그래서 사려는 약의 각 성분을 한글 이름으로 검색하고, 그 성분 행만 골라 성분 단위로 판단한다.
     """
-    ko = medicine.KO_INGREDIENTS.get(medicine.base_name(ingredient)) or (None if ingredient.isascii() else ingredient)
+    ko = medicine.korean_ingredient(ingredient)  # 허가정보 성분은 영어라 한글 성분명으로 바꿔 찾는다
     if not ko:
         return []
     key = medicine.base_name(ko)
@@ -340,18 +340,25 @@ def _dur_by_ingredient(client: DataClient, kind: str, ingredient: str) -> list[d
     return [r for r in rows if medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or "") == key]
 
 
+def _ask_if_ambiguous(name: str) -> None:
+    """'Ibuprofen'처럼 영어 이름에 맞는 허가 제품이 여럿이면 '찾을 수 없음'이 아니라 후보를 보여 주고 되묻는다."""
+    cands = medicine.english_candidates(name)
+    if len(cands) > 1:
+        raise ValueError(f"‘{name}’에 맞는 허가 제품이 여러 개예요({', '.join(cands[:3])} 등). "
+                         "상자에 적힌 제품 이름을 알려 주세요.")
+
+
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | None = None, members: list[dict] | None = None,
                    as_of: str | None = None) -> dict:
     otc_name = (otc_name or "").strip() or None
     member_name = str(member_name or "").strip() or None
-    asked_as = None
+    # 영어만, 또는 한글·영어를 섞어 쓴 이름이면 찾은 국내 허가 제품명으로 바꿔 말하고 DUR 도 그 이름으로 찾는다
+    asked_as = otc_name if otc_name and medicine._LATIN.search(otc_name) else None
     if otc_name and medicine.korean_name(otc_name):  # 'Tylenol' → '타이레놀'로 찾고 그렇게 말한다
-        asked_as, otc_name = otc_name, medicine.korean_name(otc_name)
-    elif otc_name and len(medicine.english_candidates(otc_name)) > 1:  # 'Ibuprofen'처럼 맞는 제품이 여럿
-        cands = medicine.english_candidates(otc_name)
-        raise ValueError(f"‘{otc_name}’에 맞는 허가 제품이 여러 개예요({', '.join(cands[:3])} 등). "
-                         "상자에 적힌 제품 이름을 알려 주세요.")
+        otc_name = medicine.korean_name(otc_name)
+    elif otc_name:
+        _ask_if_ambiguous(otc_name)
     if otc_name and not family_id and not members:
         # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
         members = [{"name": member_name or "가족"}]
@@ -374,15 +381,27 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
             except DataUnavailable as e:
                 rep.fail(e, "의약품 허가정보")
                 hit, failed = None, True
+            cands = medicine.english_candidates(med["name"]) if hit is None and not failed else []
+            if len(cands) > 1:  # 'Ibuprofen'처럼 영어 이름에 맞는 제품이 여럿: 없는 약이 아니라 어느 것인지 묻는다
+                rep.add("할 일", m["name"], "복용 약 확인",
+                        f"‘{med['name']}’에 맞는 허가 제품이 여러 개예요({', '.join(cands[:3])} 등). "
+                        "약 봉투에 적힌 제품 이름을 알려 주시면 함께 드시는 약과 겹치는지도 확인할게요.",
+                        "식약처 의약품 제품 허가정보(영어 제품명)")
+                continue
             if hit is None and not failed:
                 rep.add("위험", m["name"], "복용 약 확인",
                         f"‘{med['name']}’{josa(med['name'], '은/는')} 찾을 수 없는 약이에요. 약 봉투에 적힌 이름을 다시 확인해 주세요.",
                         "식약처 의약품 제품 허가정보")
                 continue
+            label = med["name"]
             if hit:
-                rx_info[med["name"]] = {"row": hit, "ingredients": medicine.ingredients_of([hit])}
+                if medicine._LATIN.search(label) and hit.get("ITEM_NAME"):  # 'Norvasc' → 'Norvasc(노바스크정5밀리그람)'
+                    label = f"{label}({medicine.product_key(hit['ITEM_NAME'])})"
+                rx_info[label] = {"row": hit, "ingredients": medicine.ingredients_of([hit]),
+                                  "key": medicine.product_key(hit.get("ITEM_NAME") or med["name"]),
+                                  "asked": med["name"]}
             for t in med.get("times", []):
-                schedule.setdefault(t, []).append(med["name"])
+                schedule.setdefault(t, []).append(label)
         if schedule and not otc_name:
             order = ["아침", "점심", "저녁", "자기 전"]
             text = " / ".join(f"{t}: {', '.join(schedule[t])}" for t in sorted(schedule, key=lambda x: order.index(x) if x in order else 9))
@@ -406,11 +425,13 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 "식약처 의약품 제품 허가정보·e약은요")
         return rep.done()
 
-    if asked_as:
-        if permit and permit.get("ITEM_NAME"):  # 상표만 물었으면 실제로 찾은 허가 제품명으로 말한다
-            otc_name = permit["ITEM_NAME"]
+    if asked_as and permit and permit.get("ITEM_NAME"):  # 영어로 물었으면 실제로 찾은 허가 제품명으로 말한다
+        otc_name = medicine.product_key(permit["ITEM_NAME"])
+    if asked_as and otc_name != asked_as:
         rep.add("참고", who_name, "약 이름", f"영어 이름 ‘{asked_as}’ → 국내 제품 ‘{otc_name}’{josa(otc_name, '으로/로')} 찾았어요.",
                 "식약처 의약품 제품 허가정보(영어 제품명)")
+    # DUR 품목 검색어: 사용자가 쓴 이름(일부·영어·섞어 쓴 이름)이 아니라 찾은 허가 제품명
+    otc_key = medicine.product_key(permit["ITEM_NAME"]) if permit and permit.get("ITEM_NAME") else otc_name
     otc_ing = medicine.ingredients_of([permit]) if permit else []
     findings: list[str] = []
 
@@ -426,11 +447,13 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     # (2) DUR 병용금기 / 노인주의 / 연령금기 / 효능군 중복
     try:
         rx_ings = {medicine.base_name(i) for info in rx_info.values() for i in info["ingredients"]}
-        for r in datagokr.dur(client, "병용금기", otc_name):
+        for r in datagokr.dur(client, "병용금기", otc_key):
             mix_item = (r.get("MIXTURE_ITEM_NAME") or "").replace(" ", "")
             # 허가정보 성분은 영어, DUR 는 한글·영어 둘 다 준다(2026-12-01 확인)
             mix_ings = {medicine.base_name(r.get(f) or "") for f in ("MIXTURE_INGR_KOR_NAME", "MIXTURE_INGR_ENG_NAME")} - {""}
-            rx_hit = next((rx for rx in rx_info if rx.replace(" ", "") in mix_item or mix_item in rx.replace(" ", "")), None)
+            rx_hit = next((rx for rx, info in rx_info.items()
+                           if any(n and (n in mix_item or mix_item in n)
+                                  for n in {info["key"].replace(" ", ""), info["asked"].replace(" ", "")})), None)
             if rx_hit or (mix_ings & rx_ings):
                 msg = f"병용금기: {r.get('INGR_KOR_NAME', '')} + {r.get('MIXTURE_INGR_KOR_NAME', '')}. {medicine.short(r.get('PROHBT_CONTENT', ''))}"
                 rep.add("위험", who_name, "병용금기", msg, "식약처 DUR 병용금기")
@@ -443,7 +466,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
             age_checks.append(("특정연령대금기", "위험", "DUR 특정연령대 금기 성분"))
         for kind, level, label in age_checks:
             flagged: dict[str, str] = {}  # 성분(기본형) → 주의 내용
-            for r in datagokr.dur(client, kind, otc_name)[:3]:
+            for r in datagokr.dur(client, kind, otc_key)[:3]:
                 flagged.setdefault(medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or ""),
                                    medicine.short(r.get("PROHBT_CONTENT") or ""))
             for ing in otc_ing:
@@ -462,11 +485,11 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         def effects_of(ing: str) -> set[str]:
             return {r.get("EFFECT_NAME") for r in _dur_by_ingredient(client, "효능군중복", ing) if r.get("EFFECT_NAME")}
 
-        otc_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", otc_name) if r.get("EFFECT_NAME")}
+        otc_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", otc_key) if r.get("EFFECT_NAME")}
         otc_ing_eff = {ing: effects_of(ing) for ing in otc_ing}
         for rx, info in rx_info.items():
             pairs: dict[str, str] = {}
-            rx_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", rx) if r.get("EFFECT_NAME")}
+            rx_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", info["key"]) if r.get("EFFECT_NAME")}
             for eff in otc_eff & rx_eff:
                 pairs.setdefault(eff, "")
             for ri in info["ingredients"]:

@@ -380,8 +380,9 @@ class ScenarioTests(Base):
                     {"ITEM_NAME": f"시험정({params['itemName']})", "INGR_NAME": params["itemName"], "EFFECT_NAME": "시험효능군"}],
                     "totalCount": 1}}, ensure_ascii=False)
             return fake_fetch(url, params)
-        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch,
-                                                    snapshot_root=self.tmp / "snap2", cache_root=self.tmp / "cache2")
+        # 호출마다 새 캐시: 어떤 이름으로 DUR 를 불렀는지 매번 기록하려고
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch, snapshot_root=self.tmp / "snap2",
+                                                    cache_root=Path(tempfile.mkdtemp()))
         r = tools.check_medicine("판콜에이", "할머니", 3, as_of="2026-12-08")
         eff = self.texts(r, topic="효능군 중복")
         self.assertEqual(len(eff), 1)
@@ -938,3 +939,103 @@ class DrugNameIndexTests(unittest.TestCase):
         self.assertEqual(rep["problems"], {})
         self.assertEqual(rep["counts"]["한글: 그 약"], len(self.ITEMS))
 
+
+
+class MedicineEnglishDurTests(Base):
+    """영어만·한글 영어 섞어 쓴 약 이름이 성분 중복·DUR·약사 메모까지 국내 제품명으로 이어지는지."""
+
+    ITEMS = (["노바스크정5밀리그람(암로디핀베실산염)", "Norvasc Tab. 5mg", 0],
+             ["판콜에이내복액", "Pancold-A Solution", 1], ["베포타정(베포타스틴베실산염)", "Bepota Tab.", 1],
+             ["넬슨이부프로펜정", "Ibuprofen Tab. 200mg", 1], ["동광이부프로펜정", "Ibuprofen Tab. 400mg", 1])
+
+    def setUp(self):
+        super().setUp()
+        from ourhome import config
+        from ourhome.rules import medicine
+        self.medicine, self.config, self._dir = medicine, config, config.DATA_DIR
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "drug_names.json").write_text(json.dumps({"items": self.ITEMS}, ensure_ascii=False), encoding="utf-8")
+        (tmp / "dur_ingredients.json").write_text(json.dumps({"map": {"bepotastine": "베포타스틴"}}), encoding="utf-8")
+        config.DATA_DIR = tmp
+        self._clear()
+        self.dur_queries: list[tuple[str, str]] = []
+
+        def fetch(url, params):
+            if "getDrugPrdtPrmsnInq" in url and "베포타" in params.get("item_name", ""):
+                return json.dumps({"header": {"resultCode": "00"}, "body": {"totalCount": 1, "items": [
+                    {"ITEM_SEQ": "77", "ITEM_NAME": "베포타정(베포타스틴베실산염)",
+                     "ITEM_INGR_NAME": "Bepotastine Besilate"}]}}, ensure_ascii=False)
+            if "DURPrdlstInfoService03" in url:
+                op, q = url.rsplit("/", 1)[1], params.get("itemName") or ""
+                self.dur_queries.append((op, q))
+                rows = []
+                if op == "getEfcyDplctInfoList03" and q in ("노바스크정5밀리그람", "판콜에이내복액"):
+                    rows = [{"ITEM_NAME": q, "EFFECT_NAME": "테스트효능군"}]
+                if op == "getUsjntTabooInfoList03" and q == "판콜에이내복액":
+                    rows = [{"ITEM_NAME": q, "INGR_KOR_NAME": "페닐레프린", "MIXTURE_INGR_KOR_NAME": "테스트성분",
+                             "MIXTURE_ITEM_NAME": "노바스크정5밀리그람(암로디핀베실산염)", "PROHBT_CONTENT": "함께 쓰지 않음"}]
+                if op == "getOdsnAtentInfoList03" and q == "베포타스틴":
+                    rows = [{"ITEM_NAME": "다른제품(베포타스틴)", "INGR_NAME": "베포타스틴베실산염",
+                             "INGR_ENG_NAME": "Bepotastine Besilate", "PROHBT_CONTENT": "어르신 주의"}]
+                return json.dumps({"header": {"resultCode": "00"}, "body": {"items": rows, "totalCount": len(rows)}},
+                                  ensure_ascii=False)
+            if "getDrugPrdtPrmsnInq" in url and params.get("item_name", "").replace(" ", "") == "판콜에이내복액":
+                params = {**params, "item_name": "판콜에이"}
+            return fake_fetch(url, params)
+
+        # 호출마다 새 캐시: 어떤 이름으로 DUR 를 불렀는지 매번 기록하려고
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch, snapshot_root=self.tmp / "snap2",
+                                                    cache_root=Path(tempfile.mkdtemp()))
+
+    def _clear(self):
+        for f in (self.medicine._name_index, self.medicine._en_of, self.medicine._dur_ingredients):
+            f.cache_clear()
+
+    def tearDown(self):
+        self.config.DATA_DIR = self._dir
+        self._clear()
+        super().tearDown()
+
+    def _run(self, otc, rx, age=70):
+        r = tools.check_medicine(otc_name=otc, member_name="할머니",
+                                 members=[{"name": "할머니", "age": age, "medicines": [{"name": rx, "times": ["아침"]}]}])
+        return r, [f"{i['topic']}|{i['text']}" for i in r["items"]]
+
+    def test_english_and_mixed_names_reach_dur(self):
+        for otc in ("Pancold-A Solution", "판콜에이내복액 (Pancold-A Solution)", "Pancold-A Solution 판콜에이내복액"):
+            for rx in ("Norvasc 5mg", "노바스크정5밀리그람", "Norvasc 노바스크정5밀리그람"):
+                with self.subTest(otc=otc, rx=rx):
+                    self.dur_queries.clear()
+                    r, texts = self._run(otc, rx)
+                    # DUR 품목 검색은 사용자가 쓴 이름이 아니라 허가 제품명으로
+                    self.assertIn(("getUsjntTabooInfoList03", "판콜에이내복액"), self.dur_queries)
+                    self.assertIn(("getEfcyDplctInfoList03", "노바스크정5밀리그람"), self.dur_queries)
+                    self.assertFalse([q for _, q in self.dur_queries if medicine_has_latin(q)])
+                    self.assertTrue(any(t.startswith("병용금기|") for t in texts), texts)
+                    self.assertTrue(any(t.startswith("효능군 중복|") and "테스트효능군" in t for t in texts), texts)
+                    self.assertFalse(any("찾을 수 없는 약" in t for t in texts), texts)
+                    memo = r["pharmacist_memo"]
+                    self.assertIn("노바스크정5밀리그람", memo)
+                    self.assertIn("판콜에이내복액", memo)
+
+    def test_english_ingredient_mapped_for_age_check(self):
+        self.assertEqual(self.medicine.korean_ingredient("Bepotastine Besilate"), "베포타스틴")
+        self.assertEqual(self.medicine.display_name("Bepotastine Besilate"), "베포타스틴")
+        _, texts = self._run("Bepota Tab.", "노바스크정5밀리그람")
+        self.assertTrue(any(t.startswith("노인주의|") and "베포타스틴" in t for t in texts), texts)
+
+    def test_ambiguous_english_rx_is_asked_not_missing(self):
+        _, texts = self._run("판콜에이내복액", "Ibuprofen")
+        self.assertTrue(any("여러 개예요" in t for t in texts), texts)
+        self.assertFalse(any("찾을 수 없는 약" in t for t in texts), texts)
+
+    def test_build_pairs(self):
+        from scripts import build_dur_ingredients as b
+        got = b.pairs_from([{"INGR_ENG_NAME": "Chlorpheniramine Maleate", "INGR_NAME": "클로르페니라민말레산염"},
+                            {"INGR_ENG_NAME": "A/B", "INGR_NAME": "가"}])
+        self.assertEqual(got, {"Chlorpheniramine Maleate": "클로르페니라민말레산염"})
+
+
+def medicine_has_latin(text: str) -> bool:
+    import re
+    return bool(re.search(r"[A-Za-z]", text))

@@ -6,6 +6,7 @@
 - air: 전국 256개 시·군·구마다 공기·날씨 도구를 실제로 부른다(측정소 거리, 값 없음, 예보 없음).
 - welfare: 시·군·구마다 지자체 복지 목록이 나오는지(이름이 바뀐 곳 포함), 시·도마다 한 곳은 지원 찾기 도구 전체.
 - medicine: 자주 사는 일반약 이름(여러 가지 쓰는 법)으로 약 확인 도구를 부른다.
+  같은 약을 한글·영어·섞어서 물었을 때 성분 중복·DUR·약사 메모 결과가 같은지도 비교한다.
 - meal: 교육청·학교 종류(초·중·고·특수·각종학교 등)마다 몇 곳씩 급식 도구를 부른다.
 
 같은 날 다시 돌리면 받아 둔 응답(cache/)을 다시 써서 API 호출이 거의 늘지 않는다.
@@ -209,7 +210,46 @@ def check_medicine() -> dict:
                     extra = "약 설명 없이 끝남"
             book.note(label, how, out, extra)
         print(f"  약 {name}")
+    _same_answer_any_language(book)
     return book.dump()
+
+
+# 같은 약을 한글·영어·섞어서 물어도 성분 중복·DUR·약사 메모 결과가 같아야 한다(허가 제품명 그대로 사용)
+SAME_OTC = ["타이레놀정500밀리그람(아세트아미노펜)", "판콜에이내복액", "지르텍정(세티리진염산염)",
+            "애드빌정(이부프로펜)", "이지엔6애니연질캡슐(이부프로펜)", "부루펜정200밀리그램(이부프로펜)"]
+SAME_RX = ["울트라셋이알서방정", "노바스크정5밀리그람(암로디핀베실산염)", "리피토정10밀리그램(아토르바스타틴칼슘삼수화물)",
+           "다이아벡스정500밀리그램(메트포르민염산염)", "플라빅스정75밀리그램(클로피도그렐황산염)"]
+
+
+def _signature(out: dict) -> list[str]:
+    """비교용: 이름 바꾸기 안내를 뺀 (주제, 단계) 목록과 약사 메모의 확인 결과 개수."""
+    sig = sorted(f"{it['level']}:{it['topic']}" for it in out["items"] if it["topic"] != "약 이름")
+    memo = out.get("pharmacist_memo") or ""
+    return sig + [f"메모 확인 결과 {memo.count(' / ') + 1 if '확인 결과:' in memo else 0}개"]
+
+
+def _same_answer_any_language(book: Book) -> None:
+    en_of = {ko: en for ko, en, *_ in json.loads((config.DATA_DIR / "drug_names.json").read_text(encoding="utf-8"))["items"]}
+    styles = {"한글": lambda ko: ko, "영어": lambda ko: en_of[ko],
+              "섞어서": lambda ko: f"{ko} ({en_of[ko]})", "영어+한글": lambda ko: f"{en_of[ko]} {ko}"}
+    for otc in [o for o in SAME_OTC if en_of.get(o)]:
+        for rx in [r for r in SAME_RX if en_of.get(r)]:
+            base = None
+            for style, f in styles.items():
+                for rx_style in dict.fromkeys(("한글", style)):
+                    member = {"name": "할머니", "age": 78, "medicines": [{"name": styles[rx_style](rx), "times": ["아침"]}]}
+                    label = f"{f(otc)} + 처방 {styles[rx_style](rx)}"
+                    how, out = _call(tools.check_medicine, otc_name=f(otc), members=[member])
+                    if how not in ("ok", "partial"):
+                        book.note(label, how, out)
+                        continue
+                    sig = _signature(out)
+                    if base is None:
+                        base = sig
+                    extra = "" if sig == base else f"한글로 물었을 때와 결과가 다름: {sig} ≠ {base}"
+                    book.counts[f"말하는 방식 비교({style})"] += 1
+                    book.note(label, how, out, extra)
+        print(f"  한글·영어 비교 {otc}")
 
 
 # --- 급식 ---------------------------------------------------------------------
