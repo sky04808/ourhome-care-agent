@@ -1039,3 +1039,17 @@ class MedicineEnglishDurTests(Base):
 def medicine_has_latin(text: str) -> bool:
     import re
     return bool(re.search(r"[A-Za-z]", text))
+
+
+class DurIngredientDataTests(unittest.TestCase):
+    """저장소의 data/dur_ingredients.json(실제 DUR 목록에서 만든 영어→한글 성분 표)."""
+
+    def test_real_map_translates_common_ingredients(self):
+        from ourhome.rules import medicine
+        medicine._dur_ingredients.cache_clear()
+        if not (medicine.config.DATA_DIR / "dur_ingredients.json").exists():
+            self.skipTest("data/dur_ingredients.json 없음")
+        self.assertGreater(len(medicine._dur_ingredients()), 400)
+        for en, ko in (("Zolpidem Tartrate", "졸피뎀"), ("Bepotastine Besilate", "베포타스틴"),
+                       ("Dextromethorphan Hydrobromide", "덱스트로메토르판"), ("Doxylamine Succinate", "독시라민")):
+            self.assertEqual(medicine.korean_ingredient(en), ko)
