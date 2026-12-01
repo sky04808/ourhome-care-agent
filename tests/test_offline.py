@@ -169,7 +169,7 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(welfare.fits({"servNm": "고령자 취업 및 일자리사업 지원"}, mom45, fam))
         self.assertFalse(welfare.fits({"servNm": "가정양육수당 지원사업"}, son9, fam))
         self.assertFalse(welfare.fits({"servNm": "아동수당 지급"}, son9, fam))
-        self.assertTrue(welfare.fits({"servNm": "아동수당 지급"}, {"name": "동생", "age": 7}, fam))
+        self.assertTrue(welfare.fits({"servNm": "아동수당 지급"}, {"name": "딸", "age": 7}, fam))
         self.assertFalse(welfare.fits({"servNm": "부모급여 지원"}, kid5, fam))
         self.assertTrue(welfare.fits({"servNm": "영유아보육료 지원"}, kid5, fam))
         self.assertTrue(welfare.fits({"servNm": "청년월세 지원"}, son24, fam))
@@ -353,7 +353,7 @@ class ScenarioTests(Base):
         self.assertIn("땅콩(4번)", risky[0])
 
         air = tools.check_air_weather("2026-12-08", 3)
-        sib = [i for i in air["items"] if i["who"] == "동생"]
+        sib = [i for i in air["items"] if i["who"] == "딸"]
         self.assertEqual(sib[0]["grade"], "나쁨")  # 보통(07시 값) → 천식 기준 나쁨
         self.assertTrue(any(i["topic"] == "기상특보" and "한파" in i["text"] for i in air["items"]))
         self.assertEqual(air["items"][0]["level"], "위험")  # 위험이 맨 위

@@ -437,7 +437,7 @@ LOCAL_DETAIL_LIMIT = 40
 
 
 def _merge_same_service(rep: Report, searched: list[str]) -> None:
-    """같은 서비스가 여러 구성원에게 나오면 한 줄로 합친다(who: '아들·동생', 모두면 '가족').
+    """같은 서비스가 여러 구성원에게 나오면 한 줄로 합친다(who: '아들·딸', 모두면 '가족').
     members 에 구성원 이름을 그대로 남겨 화면에서 사람별로 거를 수 있게 한다."""
     merged: dict[tuple, dict] = {}
     out = []

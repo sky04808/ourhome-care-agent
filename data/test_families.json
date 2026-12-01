@@ -24,12 +24,12 @@
   },
   "3": {
     "name": "테스트 가족 3",
-    "summary": "땅콩 알레르기 초등생 + 천식 동생 + 약 5종을 드시는 할머니",
+    "summary": "땅콩 알레르기 초등생 + 천식 딸 + 약 5종을 드시는 할머니",
     "region": {"ctpv": "서울특별시", "sgg": "강남구", "station": "강남구", "nx": 61, "ny": 126, "warn_area": "서울"},
     "household": [],
     "members": [
       {"name": "아들", "age": 9, "school": {"atpt": "B10", "code": "7091418", "name": "서울학동초등학교"}, "allergies": ["땅콩"]},
-      {"name": "동생", "age": 7, "school": {"atpt": "B10", "code": "7091418", "name": "서울학동초등학교"}, "conditions": ["천식"]},
+      {"name": "딸", "age": 7, "school": {"atpt": "B10", "code": "7091418", "name": "서울학동초등학교"}, "conditions": ["천식"]},
       {"name": "할머니", "age": 78, "conditions": ["고혈압", "당뇨", "무릎 관절통"],
        "medicines": [
          {"name": "노바스크정5밀리그램", "times": ["아침"]},
