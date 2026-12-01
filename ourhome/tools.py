@@ -403,8 +403,10 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         return rep.done()
 
     if asked_as:
-        rep.add("참고", who_name, "약 이름", f"영어 이름 ‘{asked_as}’ 대신 국내 제품명 ‘{otc_name}’{josa(otc_name, '으로/로')} 찾았어요.",
-                "영어 상표·성분 이름 표")
+        if permit and permit.get("ITEM_NAME"):  # 상표만 물었으면 실제로 찾은 허가 제품명으로 말한다
+            otc_name = permit["ITEM_NAME"]
+        rep.add("참고", who_name, "약 이름", f"영어 이름 ‘{asked_as}’ → 국내 제품 ‘{otc_name}’{josa(otc_name, '으로/로')} 찾았어요.",
+                "식약처 의약품 제품 허가정보(영어 제품명)")
     otc_ing = medicine.ingredients_of([permit]) if permit else []
     findings: list[str] = []
 

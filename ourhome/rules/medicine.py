@@ -1,8 +1,11 @@
 """약 확인 규칙. 진단·용량 판단은 하지 않고, 공공데이터에 있는 주의 정보만 짝지어 보여 준다."""
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
 
+from .. import config
 from ..korean import josa
 
 # 허가정보·DUR 응답에서 성분이 들어 있을 수 있는 항목들(기관 버전에 따라 이름이 다름)
@@ -81,16 +84,94 @@ EN_BRANDS = {
 }
 
 
+_HANGUL = re.compile(r"[가-힣]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def _en_tokens(text: str) -> list[str]:
+    """영어 이름 비교용 낱말: 소문자, 글자·숫자만('Tylenol Tablet 500mg' → ['tylenol', 'tablet', '500mg'])."""
+    return [t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if t]
+
+
+@lru_cache(maxsize=1)
+def _name_index() -> dict[tuple[str, ...], list[str]]:
+    """허가 품목 영어 이름의 앞 낱말들 → 한글 제품명들. data/drug_names.json 이 없으면 빈 표."""
+    path = config.DATA_DIR / "drug_names.json"
+    try:
+        items = json.loads(path.read_text(encoding="utf-8")).get("items", [])
+    except (OSError, ValueError):
+        return {}
+    index: dict[tuple[str, ...], list[str]] = {}
+    for ko, en, *_ in items:
+        toks = _en_tokens(en)
+        for j in range(1, len(toks) + 1):
+            index.setdefault(tuple(toks[:j]), []).append(ko)
+    return index
+
+
+@lru_cache(maxsize=1)
+def _en_of() -> dict[str, str]:
+    path = config.DATA_DIR / "drug_names.json"
+    try:
+        return {ko: en for ko, en, *_ in json.loads(path.read_text(encoding="utf-8")).get("items", [])}
+    except (OSError, ValueError):
+        return {}
+
+
+def _common_prefix(names: list[str]) -> str:
+    first, last = min(names), max(names)
+    i = 0
+    while i < min(len(first), len(last)) and first[i] == last[i]:
+        i += 1
+    return first[:i]
+
+
 def korean_name(name: str) -> str | None:
-    """영어로 쓴 약 이름이면 한글 검색어로('Tylenol' → '타이레놀', 'Tylenol 500' → '타이레놀'). 아니면 None."""
-    n = (name or "").strip().lower()
-    if not n or not re.fullmatch(r"[a-z0-9 .\-]+", n):
+    """영어로 쓴 약 이름을 한글 검색어로. 'Tylenol Tablet 500mg' → '타이레놀정500밀리그람', 'Tylenol' → '타이레놀'.
+
+    식약처 허가정보의 영어 제품명(ITEM_ENG_NAME) 표로 찾고, 표에 없으면 자주 쓰는 상표·성분 표를 쓴다.
+    한 제품으로 정해지지 않으면 공통된 앞부분(상표)만 돌려주고, 그것도 없으면 None(되묻기).
+    """
+    n = (name or "").strip()
+    if not n or _HANGUL.search(n) or not _LATIN.search(n):
         return None
-    for key in (n.replace(" ", ""), n.split()[0]):
+    toks = _en_tokens(n)
+    index = _name_index()
+    for j in range(len(toks), 0, -1):
+        cands = index.get(tuple(toks[:j]))
+        if not cands:
+            continue
+        rest = toks[j:]
+        en_of = _en_of()
+        narrowed = [c for c in cands if all(r in "".join(_en_tokens(en_of.get(c, ""))) for r in rest)] or cands
+        exact = [c for c in narrowed if _en_tokens(en_of.get(c, "")) == toks]
+        if len(exact) == 1 or len(set(narrowed)) == 1:
+            return (exact or narrowed)[0]
+        prefix = re.sub(r"[(\-\s]+$", "", _common_prefix(narrowed))
+        if len(prefix) >= 2:
+            return prefix
+        break
+    for key in ("".join(toks), toks[0] if toks else ""):
         hit = EN_BRANDS.get(key) or KO_INGREDIENTS.get(key)
         if hit:
             return hit
     return None
+
+
+def mixed_parts(name: str) -> list[str]:
+    """한글과 영어를 섞어 쓴 이름('타이레놀 ER', 'Tylenol(타이레놀)')에서 따로 찾아볼 검색어."""
+    n = (name or "").strip()
+    if not (_HANGUL.search(n) and _LATIN.search(n)):
+        return []
+    out = []
+    ko = re.sub(r"\s+", "", re.sub(r"[()\[\]]", " ", re.sub(r"[A-Za-z][A-Za-z .\-]*", " ", n)))
+    if len(_HANGUL.findall(ko)) >= 2:
+        out.append(ko)
+    en = " ".join(re.findall(r"[A-Za-z][A-Za-z0-9 .\-]*", n)).strip()
+    hit = korean_name(en) if en else None
+    if hit:
+        out.append(hit)
+    return out
 
 
 def topic_particle(word: str) -> str:
@@ -126,6 +207,7 @@ def search_variants(name: str) -> list[str]:
     ko = korean_name(name)
     if ko:  # 영어 이름은 한글 제품명으로 먼저 찾는다
         out.insert(0, ko)
+    out += mixed_parts(name)  # '타이레놀 ER'·'Tylenol(타이레놀)'처럼 섞어 쓴 이름
     if "밀리그램" in name:
         out.append(name.replace("밀리그램", "밀리그람"))
     elif "밀리그람" in name:

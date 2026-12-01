@@ -877,6 +877,50 @@ class ToolCheckFindingsTests(Base):
         finally:
             del medicine.EN_BRANDS["pancold"]
         texts = [i["text"] for i in out["items"]]
-        self.assertTrue(any("영어 이름 ‘pancold’ 대신 국내 제품명 ‘판콜에이’로" in t for t in texts))
+        self.assertTrue(any("영어 이름 ‘pancold’ → 국내 제품 ‘판콜에이" in t for t in texts))
         self.assertFalse(any("찾을 수 없는 약" in t for t in texts))
+
+
+class DrugNameIndexTests(unittest.TestCase):
+    """data/drug_names.json(식약처 허가 품목 한글·영어 이름) 로 영어·섞어 쓴 이름 찾기."""
+
+    ITEMS = (["타이레놀정500밀리그람", "Tylenol Tablet 500mg", 1], ["타이레놀8시간이알서방정", "Tylenol 8 Hour ER Tab.", 1],
+             ["타이레놀콜드-에스정", "Tylenol Cold-S Tab.", 1], ["판콜에이내복액", "Pancold-A Solution", 1],
+             ["판콜에스내복액", "Pancold-S Solution", 1], ["노바스크정5밀리그람", "Norvasc Tab. 5mg", 0],
+             ["노바스크정10밀리그람", "Norvasc Tab. 10mg", 0], ["이지엔6프로연질캡슐", "EZN6 Pro Soft Cap.", 1],
+             ["이지엔6애니연질캡슐", "EZN6 Any Soft Cap.", 1], ["무명정", "", 1])
+
+    def setUp(self):
+        from ourhome import config
+        from ourhome.rules import medicine
+        self.medicine, self.config, self._dir = medicine, config, config.DATA_DIR
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "drug_names.json").write_text(json.dumps({"items": self.ITEMS}, ensure_ascii=False), encoding="utf-8")
+        config.DATA_DIR = tmp
+        medicine._name_index.cache_clear()
+        medicine._en_of.cache_clear()
+
+    def tearDown(self):
+        self.config.DATA_DIR = self._dir
+        self.medicine._name_index.cache_clear()
+        self.medicine._en_of.cache_clear()
+
+    def test_english_names(self):
+        k = self.medicine.korean_name
+        self.assertEqual(k("Tylenol Tablet 500mg"), "타이레놀정500밀리그람")
+        self.assertEqual(k("tylenol 500mg"), "타이레놀정500밀리그람")
+        self.assertEqual(k("Tylenol cold"), "타이레놀콜드-에스정")
+        self.assertEqual(k("Tylenol"), "타이레놀")
+        self.assertEqual(k("Norvasc 10mg"), "노바스크정10밀리그람")
+        self.assertEqual(k("EZN6"), "이지엔6")
+        self.assertEqual(k("Advil"), "애드빌")  # 표에 없으면 자주 쓰는 상표 표
+        self.assertIsNone(k("qwerty"))
+        self.assertIsNone(k("타이레놀"))
+
+    def test_mixed_and_full_audit(self):
+        from scripts import check_drugs
+        self.assertIn("타이레놀", self.medicine.search_variants("Tylenol(타이레놀)"))
+        rep = check_drugs.audit([list(i) for i in self.ITEMS])
+        self.assertEqual(rep["problems"], {})
+        self.assertEqual(rep["counts"]["한글: 그 약"], len(self.ITEMS))
 
