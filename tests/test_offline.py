@@ -731,3 +731,19 @@ class AuditFixTests3(Base):
         from scripts import ping_server
         res = SimpleNamespace(structured_content={"items": [1], "errors": []}, content=[])
         self.assertEqual(ping_server.summarize(res)["items"], [1])
+
+
+class WelfareGumiTests(unittest.TestCase):
+    """2026-12-02 실제 구미시 결과에서 맞지 않던 후보."""
+
+    def test_disability_named_service_needs_disability_in_family(self):
+        svc = {"servNm": "장애인인식개선 강사양성 및 자원봉사자 교육", "trgterIndvdlNmArray": ""}
+        plain = families.test_family(3)
+        self.assertFalse(welfare.fits(svc, plain["members"][3], plain))
+        fam4 = families.resolve(4)
+        self.assertTrue(welfare.fits(svc, fam4["members"][1], fam4))
+
+    def test_shingles_vaccine_is_for_older_people(self):
+        svc = {"servNm": "구미시 예방접종(대상포진) 지원사업"}
+        self.assertFalse(welfare.fits_age(svc, {"age": 38}))
+        self.assertTrue(welfare.fits_age(svc, {"age": 78}))

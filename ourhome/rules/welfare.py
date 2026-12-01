@@ -127,6 +127,7 @@ AGE_WORDS = (
     ("직장인", 19, 64),    # 근로 연령(78세 할머니에게 '직장인 점심밥'이 뜨지 않게)
     ("신중년", 50, 69),
     ("고령자", 50, 150),
+    ("대상포진", 50, 150),  # 지자체 대상포진 예방접종 지원은 50세 또는 65세 이상(2026-12-02 구미시 결과에서 38세에게 뜸)
     ("시니어", 50, 150),
     ("50+", 50, 150),
     ("노인", 65, 150),
@@ -186,8 +187,21 @@ def fits_condition(service: dict, member: dict, family: dict | None = None) -> b
     return _has(member.get("conditions"), needed)
 
 
+def _family_has_disability(family: dict) -> bool:
+    words = list(family.get("household", []))
+    for m in family.get("members", []):
+        words += m.get("household", []) + m.get("conditions", [])
+    return any("장애" in w for w in words)
+
+
+def fits_disability_name(service: dict, family: dict) -> bool:
+    """이름에 '장애'가 들어간 서비스는 가족에 장애가 있는 사람이 있을 때만.
+    (2026-12-02 구미시 결과: 장애 없는 가족에게 '장애인인식개선 강사양성'이 떴다. 대상 표시는 비어 있었음)"""
+    return "장애" not in (service.get("servNm") or "") or _family_has_disability(family)
+
+
 def fits(service: dict, member: dict, family: dict) -> bool:
-    return (fits_target(service, member, family) and fits_name(service, member)
+    return (fits_target(service, member, family) and fits_disability_name(service, family) and fits_name(service, member)
             and fits_status(service, member, family) and fits_age(service, member)
             and fits_condition(service, member, family))
 
