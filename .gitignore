@@ -12,3 +12,6 @@ venv/
 
 # 당일 캐시 (저장본 snapshots/ 는 커밋함)
 cache/
+
+# API 점검 결과(scripts/check_apis.py)
+api_check_report.json
