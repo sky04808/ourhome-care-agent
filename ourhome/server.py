@@ -13,7 +13,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import config, tools
+from . import config, regions, tools
 
 log = logging.getLogger("ourhome")
 
@@ -29,13 +29,24 @@ Members = list[dict[str, Any]] | dict[str, Any] | None
 Region = dict[str, Any] | str | None
 
 
+def _plain(v):
+    """입력 속 보이지 않는 글자(BOM·폭 없는 공백)를 빼고 한글을 NFC로 합친다. 목록·사전 안쪽까지."""
+    if isinstance(v, str):
+        return regions._plain(v)
+    if isinstance(v, list):
+        return [_plain(x) for x in v]
+    if isinstance(v, dict):
+        return {_plain(k) if isinstance(k, str) else k: _plain(x) for k, x in v.items()}
+    return v
+
+
 def _run(fn, *args):
     """도구가 낸 안내 문구(ValueError, 예: '어느 시·도인지 알려 주세요')를 모델이 그대로 읽게 한다.
 
     그냥 두면 MCP SDK 가 'Error executing tool …'으로 가려 버려 모델이 사용자에게 되물을 수 없다.
     """
     try:
-        return fn(*args)
+        return fn(*(_plain(a) for a in args))
     except ValueError as e:
         raise ToolError(str(e)) from e
     except Exception as e:  # 마지막 안전망: 모델이 추측으로 채우지 않고 사용자에게 그대로 알리게
