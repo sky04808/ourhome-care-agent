@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from .. import config
-from ..client import DataClient, DataUnavailable
+from ..client import DataClient, DataUnavailable, clean_rows
 
 NO_DATA = "INFO-200"  # 해당하는 데이터가 없습니다
 
@@ -14,16 +14,20 @@ def _parse(service: str, text: str) -> list[dict]:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise DataUnavailable("NEIS", "응답 형식 오류") from e
+    if not isinstance(data, dict):
+        raise DataUnavailable("NEIS", "응답 형식 오류")
     if service not in data:
-        result = data.get("RESULT", {})
+        result = data.get("RESULT") if isinstance(data.get("RESULT"), dict) else {}
         if result.get("CODE") == NO_DATA:
             return []
         msg = result.get("MESSAGE", "알 수 없는 오류")
         raise DataUnavailable("NEIS", f"{msg} ({result.get('CODE', '?')})")
     rows: list[dict] = []
-    for part in data[service]:
-        rows.extend(part.get("row", []))
-    return rows
+    parts = data[service] if isinstance(data[service], list) else []
+    for part in parts:
+        if isinstance(part, dict) and isinstance(part.get("row"), list):
+            rows.extend(part["row"])
+    return clean_rows(rows)
 
 
 def _call(client: DataClient, service: str, params: dict, page: int = 1) -> list[dict]:

@@ -78,7 +78,8 @@ def _holiday_name(client: DataClient, date_iso: str) -> str | None:
     rows = datagokr.holidays(client, d.year, d.month)
     for r in rows:
         if str(r.get("locdate")) == config.ymd(date_iso) and r.get("isHoliday") == "Y":
-            return f"{r.get('dateName', '공휴일')} 공휴일"
+            name = (r.get("dateName") or "").strip()
+            return f"{name} 공휴일" if name else "공휴일"
     return None
 
 
@@ -317,7 +318,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | None = None, members: list[dict] | None = None,
                    as_of: str | None = None) -> dict:
     otc_name = (otc_name or "").strip() or None
-    member_name = (member_name or "").strip() or None
+    member_name = str(member_name or "").strip() or None
     if otc_name and not family_id and not members:
         # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
         members = [{"name": member_name or "가족"}]
@@ -327,7 +328,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     people = [m for m in families.find_member(fam, member_name) if m.get("medicines") or member_name]
     if otc_name and not member_name and len(people) > 1:
         # 여러 사람의 약을 한데 섞어 비교하면 누구 약과 겹치는지 틀리게 말하게 된다
-        raise ValueError(f"누가 드실 약인가요? 약을 드시는 가족: {', '.join(m['name'] for m in people)}")
+        raise ValueError(f"누가 드실 약인가요? 약을 드시는 가족: {families.labels(people)}")
 
     # 복용 중인 약 확인(이름이 실제 허가 품목인지)과 오늘 시간표
     rx_info: dict[str, dict] = {}
@@ -453,8 +454,10 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 text += " 드실 분의 나이를 알려 주시면 어르신·어린이 주의 성분도 확인할게요."
         rep.add("참고", who_name, "병용 확인", text, "식약처 DUR·허가정보")
     if easy:
-        rep.add("참고", who_name, "약 설명", f"효능: {medicine.short(easy.get('efcyQesitm', ''), 80)} 주의: {medicine.short(easy.get('atpnQesitm', ''), 100)}",
-                "식약처 e약은요")
+        parts = [f"{label}: {medicine.short(easy.get(f) or '', n)}" for label, f, n in
+                 (("효능", "efcyQesitm", 80), ("주의", "atpnQesitm", 100)) if (easy.get(f) or "").strip()]
+        if parts:
+            rep.add("참고", who_name, "약 설명", " ".join(parts), "식약처 e약은요")
     age_txt = f"({who_age}세)" if who_age is not None else ""
     subj = f"{who_name}{age_txt}{josa(who_name, '이/가')}"
     ask = f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
@@ -528,7 +531,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
                     raw = datagokr.welfare_local(client, ctpv, sgg, life, target, None)
                     if raw:  # 이름이 바뀐 지역은 옛 이름으로 한 번 더 찾는다
                         break
-                local = welfare.rank([s for s in raw if welfare.fits(s, m, fam)])
+                local = welfare.rank([s for s in raw if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
                 # 새 지원은 목록의 최종수정일(lastModYmd)로 먼저 고르고, 상세조회는 보여 줄 것만 부른다
                 new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
                 others = [s for s in local if s not in new_ones]
@@ -566,7 +569,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         # 중앙부처: 전국 서비스
         try:
             central = welfare.rank([s for s in datagokr.welfare_central(client, life, target, int(age))
-                                    if welfare.fits(s, m, fam)])
+                                    if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
             for s in central[: welfare.TOP_PER_MEMBER]:
                 key = f"{m['name']}:{s['servId']}"
                 if key in seen:

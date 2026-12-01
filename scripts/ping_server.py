@@ -41,7 +41,8 @@ def calls(family: int, date: str | None) -> list[tuple[str, dict]]:
 
 
 def summarize(result) -> dict:
-    data = getattr(result, "structuredContent", None)
+    # mcp 2.x 는 structured_content, 예전 버전은 structuredContent
+    data = getattr(result, "structured_content", None) or getattr(result, "structuredContent", None)
     if not data:
         text = "".join(getattr(c, "text", "") for c in getattr(result, "content", []) or [])
         try:
@@ -72,10 +73,13 @@ async def run(url: str, family: int, date: str | None) -> int:
                 sec = time.monotonic() - t0
                 data = summarize(res)
                 items, errors = data.get("items", []), data.get("errors", [])
-                flag = "ERR" if getattr(res, "isError", False) else ("?? " if errors or sec > SLOW_SECONDS else "OK ")
+                failed = bool(getattr(res, "is_error", None) or getattr(res, "isError", None))
+                flag = "ERR" if failed else ("?? " if errors or sec > SLOW_SECONDS else "OK ")
                 problems += flag != "OK "
                 print(f"[{flag}] {name} {json.dumps(args, ensure_ascii=False)}: 항목 {len(items)}개, "
                       f"{sec:.1f}초 · {data.get('data_basis', '')}")
+                if failed:
+                    print(f"      도구 오류: {data.get('raw', data)}")
                 for e in errors:
                     print(f"      오류: {e}")
                 if sec > SLOW_SECONDS:

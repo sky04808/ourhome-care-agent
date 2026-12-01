@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 from typing import Any
 
@@ -14,11 +15,19 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import config, tools
 
+log = logging.getLogger("ourhome")
+
 INSTRUCTIONS = (
     "우리집 돌봄 MCP. 가족 프로필(테스트 가족 1~4 또는 구성원 정보)을 받아 급식 알레르기, 공기·날씨, "
     "일반약 병용, 가족 지원 후보를 공공데이터와 규칙으로 판정한다. 결과의 level(위험/할 일/참고)과 "
     "text, source 는 바꾸지 말고 그대로 전달한다. 기준일(as_of)을 받은 대화에서는 모든 도구에 같은 as_of 를 넘긴다."
 )
+
+# 모델이 조금 다른 모양(구성원 한 명을 목록 없이, 지역을 글자로)으로 넘겨도 입력 검사에서 막히지 않게 넓게 받고,
+# 모양 맞추기는 families.resolve 가 한다. (막히면 영어 검사 오류가 모델에게 가서 사용자에게 되묻기 어렵다)
+Members = list[dict[str, Any]] | dict[str, Any] | None
+Region = dict[str, Any] | str | None
+
 
 def _run(fn, *args):
     """도구가 낸 안내 문구(ValueError, 예: '어느 시·도인지 알려 주세요')를 모델이 그대로 읽게 한다.
@@ -29,6 +38,9 @@ def _run(fn, *args):
         return fn(*args)
     except ValueError as e:
         raise ToolError(str(e)) from e
+    except Exception as e:  # 마지막 안전망: 모델이 추측으로 채우지 않고 사용자에게 그대로 알리게
+        log.exception("도구 %s 처리 중 예상 못 한 오류", getattr(fn, "__name__", fn))
+        raise ToolError("지금 공공데이터 응답을 처리하지 못했어요. 잠시 뒤 다시 물어봐 주세요.") from e
 
 
 server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructions=INSTRUCTIONS, version="0.1.0")
@@ -41,9 +53,9 @@ MEMBERS_DOC = (
 
 
 @server.tool(name="check_school_meal", title="급식 알레르기 확인")
-def check_school_meal(as_of: str | None = None, family_id: int | None = None,
-                      members: list[dict[str, Any]] | None = None, member_name: str | None = None,
-                      pasted_menu: str | None = None, region: dict[str, Any] | None = None) -> dict:
+def check_school_meal(as_of: str | None = None, family_id: int | str | None = None,
+                      members: Members = None, member_name: str | None = None,
+                      pasted_menu: str | None = None, region: Region = None) -> dict:
     """학교 급식(NEIS) 알레르기 번호를 아이 알레르기와 대조하고 학사일정·공휴일을 확인한다.
     유치원·어린이집은 pasted_menu(보호자가 붙여넣은 식단 글)를 재료 사전과 대조한다.
     as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때.
@@ -52,9 +64,9 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
 
 
 @server.tool(name="check_air_weather", title="질환별 공기·날씨 안내")
-def check_air_weather(as_of: str | None = None, family_id: int | None = None,
-                      members: list[dict[str, Any]] | None = None,
-                      region: dict[str, Any] | None = None) -> dict:
+def check_air_weather(as_of: str | None = None, family_id: int | str | None = None,
+                      members: Members = None,
+                      region: Region = None) -> dict:
     """에어코리아 측정값, 기상청 단기예보·특보로 마스크·옷차림·우산·특보 안내를 만든다.
     천식·아토피 등이 있는 구성원은 한 단계 엄격한 기준을 적용한다.
     region: 전국 어디든 {ctpv:'부산광역시', sgg:'해운대구'} 또는 {address:'부산 해운대구'}만 넘기면
@@ -64,7 +76,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
 
 @server.tool(name="check_medicine", title="일반약 병용 확인")
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
-                   family_id: int | None = None, members: list[dict[str, Any]] | None = None,
+                   family_id: int | str | None = None, members: Members = None,
                    as_of: str | None = None) -> dict:
     """otc_name(사려는 일반약)을 구성원의 처방약과 비교해 같은 주성분 중복, DUR 병용금기·노인주의·
     연령금기·효능군 중복을 확인하고 약사에게 보여줄 메모를 만든다.
@@ -73,9 +85,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 
 
 @server.tool(name="find_family_support", title="가족 지원 찾기")
-def find_family_support(as_of: str | None = None, family_id: int | None = None,
-                        members: list[dict[str, Any]] | None = None,
-                        region: dict[str, Any] | None = None, member_name: str | None = None) -> dict:
+def find_family_support(as_of: str | None = None, family_id: int | str | None = None,
+                        members: Members = None,
+                        region: Region = None, member_name: str | None = None) -> dict:
     """구성원마다 나이·가구상황·지역 조건에 맞는 중앙부처·지자체 복지서비스 후보를 찾는다.
     지자체 서비스의 최종수정일이 기준일 7일 안이면 new=true(새 지원)로 표시한다.
     소득 등 세부 선정기준은 판정하지 않는다. region: {ctpv:'경기도', sgg:'수원시'}처럼 시도·시군구 이름."""
