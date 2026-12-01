@@ -51,11 +51,19 @@ def _xml_error(text: str) -> str | None:
     return msg
 
 
-def _xml_items(text: str, source: str, item_tag: str) -> list[dict]:
+def _xml_root(text: str, source: str) -> ET.Element:
     try:
         root = ET.fromstring(text)
     except ET.ParseError as e:
         raise DataUnavailable(source, "응답 형식 오류") from e
+    # 키 미등록·인증 오류는 resultCode 없이 OpenAPI_ServiceResponse/cmmMsgHeader 로 온다
+    if root.tag == "OpenAPI_ServiceResponse" or root.find(".//cmmMsgHeader") is not None:
+        raise DataUnavailable(source, root.findtext(".//returnAuthMsg") or root.findtext(".//errMsg") or "인증 오류")
+    return root
+
+
+def _xml_items(text: str, source: str, item_tag: str) -> list[dict]:
+    root = _xml_root(text, source)
     code = root.findtext(".//resultCode")
     if code not in OK_CODES and code != "03":
         raise DataUnavailable(source, root.findtext(".//resultMessage") or root.findtext(".//resultMsg") or f"오류 코드 {code}")
@@ -70,7 +78,7 @@ def air_realtime(client: DataClient, station: str) -> list[dict]:
     text = client.get("airkorea", config.AIRKOREA_REALTIME, {
         **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
         "stationName": station, "dataTerm": "DAILY", "ver": "1.0",
-    })
+    }, check=lambda t: _json_items(t, "에어코리아"))
     return _json_items(text, "에어코리아")
 
 
@@ -78,7 +86,7 @@ def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[
     text = client.get("airkorea", config.AIRKOREA_FORECAST, {
         **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
         "searchDate": date_iso, "InformCode": code,
-    })
+    }, check=lambda t: _json_items(t, "에어코리아 예보"))
     return _json_items(text, "에어코리아 예보")
 
 
@@ -88,7 +96,7 @@ def kma_forecast(client: DataClient, date_iso: str, nx: int, ny: int) -> list[di
     text = client.get("kma", config.KMA_VILAGE_FCST, {
         **_key(), "dataType": "JSON", "numOfRows": 1000, "pageNo": 1,
         "base_date": config.ymd(date_iso), "base_time": "0500", "nx": nx, "ny": ny,
-    })
+    }, check=lambda t: _json_items(t, "기상청 단기예보"))
     return _json_items(text, "기상청 단기예보")
 
 
@@ -96,7 +104,7 @@ def kma_warning_status(client: DataClient) -> list[dict]:
     """현재 발효 중인 특보 현황(기준일 아침에 저장해 재생)."""
     text = client.get("kma", config.KMA_WARNING_STATUS, {
         **_key(), "dataType": "JSON", "numOfRows": 10, "pageNo": 1,
-    })
+    }, check=lambda t: _json_items(t, "기상청 특보"))
     return _json_items(text, "기상청 특보")
 
 
@@ -104,14 +112,14 @@ def kma_warning_status(client: DataClient) -> list[dict]:
 def easy_drug(client: DataClient, name: str) -> list[dict]:
     text = client.get("mfds", config.EASY_DRUG, {
         **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "itemName": name,
-    })
+    }, check=lambda t: _json_items(t, "식약처 e약은요"))
     return _json_items(text, "식약처 e약은요")
 
 
 def drug_permit(client: DataClient, name: str) -> list[dict]:
     text = client.get("mfds", config.DRUG_PERMIT, {
         **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "item_name": name,
-    })
+    }, check=lambda t: _json_items(t, "식약처 허가정보"))
     return _json_items(text, "식약처 허가정보")
 
 
@@ -126,7 +134,7 @@ DUR_OPS = {
 def dur(client: DataClient, kind: str, item_name: str) -> list[dict]:
     text = client.get("mfds", f"{config.DUR_BASE}/{DUR_OPS[kind]}", {
         **_key(), "type": "json", "numOfRows": 100, "pageNo": 1, "itemName": item_name,
-    })
+    }, check=lambda t: _json_items(t, f"식약처 DUR({kind})"))
     return _json_items(text, f"식약처 DUR({kind})")
 
 
@@ -139,7 +147,7 @@ def welfare_central(client: DataClient, life: str | None, target: str | None, ag
         params["trgterIndvdlArray"] = target
     if age is not None:
         params["age"] = age
-    text = client.get("welfare", config.WELFARE_CENTRAL_LIST, params)
+    text = client.get("welfare", config.WELFARE_CENTRAL_LIST, params, check=lambda t: _xml_items(t, "중앙부처복지서비스", "servList"))
     return _xml_items(text, "중앙부처복지서비스", "servList")
 
 
@@ -152,16 +160,15 @@ def welfare_local(client: DataClient, ctpv: str, sgg: str, life: str | None, tar
         params["trgterIndvdlArray"] = target
     if age is not None:
         params["age"] = age
-    text = client.get("welfare", config.WELFARE_LOCAL_LIST, params)
+    text = client.get("welfare", config.WELFARE_LOCAL_LIST, params, check=lambda t: _xml_items(t, "지자체복지서비스", "servList"))
     return _xml_items(text, "지자체복지서비스", "servList")
 
 
-def welfare_local_detail(client: DataClient, serv_id: str) -> dict:
-    text = client.get("welfare", config.WELFARE_LOCAL_DETAIL, {**_key(), "servId": serv_id})
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as e:
-        raise DataUnavailable("지자체복지서비스", "응답 형식 오류") from e
+def _welfare_detail(text: str) -> dict:
+    root = _xml_root(text, "지자체복지서비스")
+    code = root.findtext(".//resultCode")
+    if code not in OK_CODES:
+        raise DataUnavailable("지자체복지서비스", root.findtext(".//resultMessage") or f"오류 코드 {code}")
     # 상세는 최상위 바로 아래에 항목이 나열된다
     node = root.find(".//wantedDtl")
     if node is None:
@@ -169,9 +176,14 @@ def welfare_local_detail(client: DataClient, serv_id: str) -> dict:
     return {child.tag: (child.text or "").strip() for child in node if len(child) == 0}
 
 
+def welfare_local_detail(client: DataClient, serv_id: str) -> dict:
+    text = client.get("welfare", config.WELFARE_LOCAL_DETAIL, {**_key(), "servId": serv_id}, check=_welfare_detail)
+    return _welfare_detail(text)
+
+
 # --- 특일 -------------------------------------------------------------------
 def holidays(client: DataClient, year: int, month: int) -> list[dict]:
     text = client.get("kasi", config.HOLIDAY, {
         **_key(), "_type": "json", "numOfRows": 50, "solYear": year, "solMonth": f"{month:02d}",
-    })
+    }, check=lambda t: _json_items(t, "특일 정보"))
     return _json_items(text, "특일 정보")

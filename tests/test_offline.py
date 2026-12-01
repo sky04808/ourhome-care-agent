@@ -14,6 +14,8 @@ from ourhome import families, tools
 from ourhome.client import DataClient, DataUnavailable
 from ourhome.rules import air_weather as aw
 from ourhome.rules import allergy, medicine, welfare
+from ourhome.sources import datagokr, neis
+from scripts import find_school
 from tests.fake_api import fake_fetch
 
 SCHOOL = {"atpt": "B10", "code": "7000001", "name": "테스트초등학교"}
@@ -112,6 +114,54 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(rep.get("kma", "https://x/getVilageFcst", {"serviceKey": "OTHER", "nx": 61}), body)
         with self.assertRaises(DataUnavailable):
             rep.get("kma", "https://x/getVilageFcst", {"nx": 99})
+
+
+    def test_error_response_is_not_cached(self):
+        """키를 고친 뒤 같은 날 다시 실행하면 예전 오류가 아니라 새 응답을 받아야 한다."""
+        tmp = Path(tempfile.mkdtemp())
+        bad = json.dumps({"RESULT": {"CODE": "ERROR-290", "MESSAGE": "인증키가 유효하지 않습니다."}}, ensure_ascii=False)
+        params = {"ATPT_OFCDC_SC_CODE": "B10", "SD_SCHUL_CODE": "7000001", "MLSV_YMD": "20261208"}
+
+        def make(fetch):
+            return DataClient("2026-12-08", mode="live", fetcher=fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+        with self.assertRaises(DataUnavailable) as ctx:
+            neis._call(make(lambda u, p: bad), "mealServiceDietInfo", params)
+        self.assertIn("ERROR-290", ctx.exception.reason)
+        self.assertEqual(list((tmp / "c").rglob("*.json")), [])
+        rows = neis._call(make(fake_fetch), "mealServiceDietInfo", params)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(list((tmp / "c").rglob("*.json"))), 1)
+
+    def test_welfare_key_error_is_not_empty_result(self):
+        text = ("<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg>"
+                "<returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg>"
+                "<returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>")
+        with self.assertRaises(DataUnavailable) as ctx:
+            datagokr._xml_items(text, "중앙부처복지서비스", "servList")
+        self.assertIn("SERVICE_KEY_IS_NOT_REGISTERED_ERROR", ctx.exception.reason)
+
+
+class FindSchoolTests(unittest.TestCase):
+    def client(self):
+        tmp = Path(tempfile.mkdtemp())
+        return DataClient("2026-12-08", mode="live", fetcher=fake_fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+
+    def test_peanut_school_in_gu(self):
+        found, st = find_school.search(self.client(), "B10", "2026-12-08", 4, gu="강남구")
+        self.assertEqual([f["code"] for f in found], ["7000001"])
+        self.assertEqual(found[0]["dishes"], ["땅콩멸치볶음"])
+        self.assertEqual(st["schools"], 1)
+
+    def test_any_lunch_and_special_school(self):
+        found, _ = find_school.search(self.client(), "B10", "2026-12-08", 0, gu="마포구")
+        self.assertEqual([f["code"] for f in found], ["7000002"])
+        found, _ = find_school.search(self.client(), "B10", "2026-12-08", 0, kind="특수학교", gu="종로구")
+        self.assertEqual([f["code"] for f in found], ["7000003"])
+
+    def test_no_menu_yet(self):
+        found, st = find_school.search(self.client(), "B10", "2026-12-09", 4)
+        self.assertEqual(found, [])
+        self.assertEqual(st["with_lunch"], 0)
 
 
 class ScenarioTests(Base):

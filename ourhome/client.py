@@ -39,6 +39,8 @@ def request_key(url: str, params: dict) -> str:
 
 
 Fetcher = Callable[[str, dict], str]
+# 응답이 기관 오류(키 오류, 필수값 누락 등)이면 DataUnavailable 을 내는 함수
+Checker = Callable[[str], object]
 
 
 def _http_get(url: str, params: dict) -> str:
@@ -52,7 +54,9 @@ def _http_get(url: str, params: dict) -> str:
         except requests.RequestException as e:  # 한 번만 다시 시도
             last_err = e
             time.sleep(0.5 * (attempt + 1))
-    raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({type(last_err).__name__})")
+    resp = getattr(last_err, "response", None)
+    detail = f"HTTP {resp.status_code}" if resp is not None else type(last_err).__name__
+    raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")
 
 
 class DataClient:
@@ -74,15 +78,17 @@ class DataClient:
             return f"{self.as_of} 오전 {config.MORNING_HOUR}시 공공데이터 기준(저장본)"
         return f"{self.as_of} 실시간 공공데이터 기준"
 
-    def get(self, source: str, url: str, params: dict) -> str:
+    def get(self, source: str, url: str, params: dict, check: Checker | None = None) -> str:
+        """check 로 오류로 판정된 응답은 캐시·저장본에 남기지 않는다.
+        (키를 고친 뒤에도 그날 내내 예전 오류가 다시 나오는 일을 막는다)"""
         key = f"{source}/{request_key(url, params)}"
         if key in self._memo:
             return self._memo[key]
-        text = self._get_uncached(source, key, url, params)
+        text = self._get_uncached(source, key, url, params, check)
         self._memo[key] = text
         return text
 
-    def _get_uncached(self, source: str, key: str, url: str, params: dict) -> str:
+    def _get_uncached(self, source: str, key: str, url: str, params: dict, check: Checker | None) -> str:
         snap = self.snapshot_dir / f"{key}.json"
         if self.replaying:
             if snap.exists():
@@ -94,6 +100,8 @@ class DataClient:
             return json.loads(cached.read_text(encoding="utf-8"))["body"]
 
         body = self.fetcher(url, params)
+        if check is not None:
+            check(body)  # 오류 응답이면 여기서 DataUnavailable 이 나고, 아무것도 저장하지 않는다
         record = {
             "source": source,
             "url": url,
