@@ -1,0 +1,55 @@
+{
+  "_설명": "심사용 가상 가족(읽기 전용 원본). 실제 개인정보 없음. school.code 가 null 인 곳은 12/8 급식을 확인한 뒤 scripts/find_school.py 로 골라 채운다. nx·ny 는 기상청 격자 엑셀로 확인 필요.",
+  "1": {
+    "name": "테스트 가족 1",
+    "summary": "알레르기·질환 없는 일반 가정(초등생 + 대학생 청년 자녀)",
+    "region": {"ctpv": "서울특별시", "sgg": "마포구", "station": "마포구", "nx": 59, "ny": 127, "warn_area": "서울"},
+    "household": [],
+    "members": [
+      {"name": "딸", "age": 10, "school": {"atpt": "B10", "code": null, "name": "선정 예정(마포구 초등학교)"}},
+      {"name": "큰아들", "age": 24, "note": "대학생, 자취"},
+      {"name": "엄마", "age": 45},
+      {"name": "아빠", "age": 47}
+    ]
+  },
+  "2": {
+    "name": "테스트 가족 2",
+    "summary": "어린이집에 다니는 5세 달걀 알레르기 아이 가정",
+    "region": {"ctpv": "서울특별시", "sgg": "송파구", "station": "송파구", "nx": 62, "ny": 126, "warn_area": "서울"},
+    "household": [],
+    "members": [
+      {"name": "둘째", "age": 5, "school": {"type": "daycare", "name": "어린이집"}, "allergies": ["달걀"]},
+      {"name": "엄마", "age": 35}
+    ]
+  },
+  "3": {
+    "name": "테스트 가족 3",
+    "summary": "땅콩 알레르기 초등생 + 천식 동생 + 약 5종을 드시는 할머니",
+    "region": {"ctpv": "서울특별시", "sgg": "강남구", "station": "강남구", "nx": 61, "ny": 126, "warn_area": "서울"},
+    "household": [],
+    "members": [
+      {"name": "아들", "age": 9, "school": {"atpt": "B10", "code": null, "name": "선정 예정(12/8 급식에 땅콩 4번이 있는 초등학교)"}, "allergies": ["땅콩"]},
+      {"name": "동생", "age": 7, "school": {"atpt": "B10", "code": null, "name": "아들과 같은 학교"}, "conditions": ["천식"]},
+      {"name": "할머니", "age": 78, "conditions": ["고혈압", "당뇨", "무릎 관절통"],
+       "medicines": [
+         {"name": "노바스크정5밀리그램", "times": ["아침"]},
+         {"name": "다이아벡스정500밀리그램", "times": ["아침", "저녁"]},
+         {"name": "리피토정10밀리그램", "times": ["저녁"]},
+         {"name": "아스피린프로텍트정100밀리그램", "times": ["아침"]},
+         {"name": "울트라셋이알서방정", "times": ["아침", "저녁"]}
+       ]},
+      {"name": "엄마", "age": 38}
+    ]
+  },
+  "4": {
+    "name": "테스트 가족 4",
+    "summary": "특수학교에 다니는 발달장애 아이 가정",
+    "region": {"ctpv": "서울특별시", "sgg": "종로구", "station": "종로구", "nx": 60, "ny": 127, "warn_area": "서울"},
+    "household": ["장애인"],
+    "members": [
+      {"name": "아이", "age": 10, "school": {"atpt": "B10", "code": null, "name": "선정 예정(특수학교)"}, "household": ["발달장애"]},
+      {"name": "엄마", "age": 41},
+      {"name": "아빠", "age": 43}
+    ]
+  }
+}

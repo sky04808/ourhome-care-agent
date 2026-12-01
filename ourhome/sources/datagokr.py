@@ -1,0 +1,177 @@
+"""공공데이터포털(data.go.kr) API들: 에어코리아, 기상청, 식약처, 복지, 특일.
+
+응답 형식이 기관마다 조금씩 달라서(JSON/XML, 항목이 1개면 dict) 여기서 목록으로 맞춘다.
+확인 필요(TODO-VERIFY): 항목 이름은 기관 기술문서로 한 번 더 확인한다.
+"""
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+
+from .. import config
+from ..client import DataClient, DataUnavailable
+
+OK_CODES = {"00", "0", "INFO-000", None}
+
+
+def _key() -> dict:
+    return {"serviceKey": config.data_go_kr_key()}
+
+
+def _as_list(items) -> list[dict]:
+    if items in (None, "", []):
+        return []
+    if isinstance(items, dict):
+        inner = items.get("item", items)
+        return inner if isinstance(inner, list) else [inner]
+    return list(items)
+
+
+def _json_items(text: str, source: str) -> list[dict]:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        # 키 오류 등은 XML로 오는 경우가 많다
+        raise DataUnavailable(source, _xml_error(text) or "응답 형식 오류") from e
+    root = data.get("response", data)
+    header = root.get("header", {})
+    code = header.get("resultCode")
+    if code not in OK_CODES and code != "03":  # 03 = 데이터 없음
+        raise DataUnavailable(source, header.get("resultMsg", f"오류 코드 {code}"))
+    body = root.get("body", {}) or {}
+    return _as_list(body.get("items"))
+
+
+def _xml_error(text: str) -> str | None:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return None
+    msg = root.findtext(".//returnAuthMsg") or root.findtext(".//resultMsg")
+    return msg
+
+
+def _xml_items(text: str, source: str, item_tag: str) -> list[dict]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        raise DataUnavailable(source, "응답 형식 오류") from e
+    code = root.findtext(".//resultCode")
+    if code not in OK_CODES and code != "03":
+        raise DataUnavailable(source, root.findtext(".//resultMessage") or root.findtext(".//resultMsg") or f"오류 코드 {code}")
+    out = []
+    for el in root.iter(item_tag):
+        out.append({child.tag: (child.text or "").strip() for child in el})
+    return out
+
+
+# --- 에어코리아 -------------------------------------------------------------
+def air_realtime(client: DataClient, station: str) -> list[dict]:
+    text = client.get("airkorea", config.AIRKOREA_REALTIME, {
+        **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
+        "stationName": station, "dataTerm": "DAILY", "ver": "1.0",
+    })
+    return _json_items(text, "에어코리아")
+
+
+def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[dict]:
+    text = client.get("airkorea", config.AIRKOREA_FORECAST, {
+        **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
+        "searchDate": date_iso, "InformCode": code,
+    })
+    return _json_items(text, "에어코리아 예보")
+
+
+# --- 기상청 -----------------------------------------------------------------
+def kma_forecast(client: DataClient, date_iso: str, nx: int, ny: int) -> list[dict]:
+    """기준일 05시 발표 단기예보(그날 아침 7시에 볼 수 있는 가장 최신 발표)."""
+    text = client.get("kma", config.KMA_VILAGE_FCST, {
+        **_key(), "dataType": "JSON", "numOfRows": 1000, "pageNo": 1,
+        "base_date": config.ymd(date_iso), "base_time": "0500", "nx": nx, "ny": ny,
+    })
+    return _json_items(text, "기상청 단기예보")
+
+
+def kma_warning_status(client: DataClient) -> list[dict]:
+    """현재 발효 중인 특보 현황(기준일 아침에 저장해 재생)."""
+    text = client.get("kma", config.KMA_WARNING_STATUS, {
+        **_key(), "dataType": "JSON", "numOfRows": 10, "pageNo": 1,
+    })
+    return _json_items(text, "기상청 특보")
+
+
+# --- 식약처 -----------------------------------------------------------------
+def easy_drug(client: DataClient, name: str) -> list[dict]:
+    text = client.get("mfds", config.EASY_DRUG, {
+        **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "itemName": name,
+    })
+    return _json_items(text, "식약처 e약은요")
+
+
+def drug_permit(client: DataClient, name: str) -> list[dict]:
+    text = client.get("mfds", config.DRUG_PERMIT, {
+        **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "item_name": name,
+    })
+    return _json_items(text, "식약처 허가정보")
+
+
+DUR_OPS = {
+    "병용금기": "getUsjntTabooInfoList03",
+    "노인주의": "getOdsnAtentInfoList03",
+    "특정연령대금기": "getSpcifyAgrdeTabooInfoList03",
+    "효능군중복": "getEfcyDplctInfoList03",
+}
+
+
+def dur(client: DataClient, kind: str, item_name: str) -> list[dict]:
+    text = client.get("mfds", f"{config.DUR_BASE}/{DUR_OPS[kind]}", {
+        **_key(), "type": "json", "numOfRows": 100, "pageNo": 1, "itemName": item_name,
+    })
+    return _json_items(text, f"식약처 DUR({kind})")
+
+
+# --- 복지 (XML) ---------------------------------------------------------------
+def welfare_central(client: DataClient, life: str | None, target: str | None, age: int | None) -> list[dict]:
+    params = {**_key(), "callTp": "L", "pageNo": 1, "numOfRows": 100, "srchKeyCode": "003"}
+    if life:
+        params["lifeArray"] = life
+    if target:
+        params["trgterIndvdlArray"] = target
+    if age is not None:
+        params["age"] = age
+    text = client.get("welfare", config.WELFARE_CENTRAL_LIST, params)
+    return _xml_items(text, "중앙부처복지서비스", "servList")
+
+
+def welfare_local(client: DataClient, ctpv: str, sgg: str, life: str | None, target: str | None,
+                  age: int | None) -> list[dict]:
+    params = {**_key(), "pageNo": 1, "numOfRows": 100, "ctpvNm": ctpv, "sggNm": sgg}
+    if life:
+        params["lifeArray"] = life
+    if target:
+        params["trgterIndvdlArray"] = target
+    if age is not None:
+        params["age"] = age
+    text = client.get("welfare", config.WELFARE_LOCAL_LIST, params)
+    return _xml_items(text, "지자체복지서비스", "servList")
+
+
+def welfare_local_detail(client: DataClient, serv_id: str) -> dict:
+    text = client.get("welfare", config.WELFARE_LOCAL_DETAIL, {**_key(), "servId": serv_id})
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        raise DataUnavailable("지자체복지서비스", "응답 형식 오류") from e
+    # 상세는 최상위 바로 아래에 항목이 나열된다
+    node = root.find(".//wantedDtl")
+    if node is None:
+        node = root
+    return {child.tag: (child.text or "").strip() for child in node if len(child) == 0}
+
+
+# --- 특일 -------------------------------------------------------------------
+def holidays(client: DataClient, year: int, month: int) -> list[dict]:
+    text = client.get("kasi", config.HOLIDAY, {
+        **_key(), "_type": "json", "numOfRows": 50, "solYear": year, "solMonth": f"{month:02d}",
+    })
+    return _json_items(text, "특일 정보")

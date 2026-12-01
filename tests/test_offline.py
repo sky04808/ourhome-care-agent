@@ -1,0 +1,196 @@
+"""인터넷·API 키 없이 도는 테스트. 판정 규칙과 저장본 재생, 기획서 시나리오 흐름을 확인한다.
+
+실행: python -m pytest -q
+"""
+from __future__ import annotations
+
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from ourhome import families, tools
+from ourhome.client import DataClient, DataUnavailable
+from ourhome.rules import air_weather as aw
+from ourhome.rules import allergy, medicine, welfare
+from tests.fake_api import fake_fetch
+
+SCHOOL = {"atpt": "B10", "code": "7000001", "name": "테스트초등학교"}
+
+
+def family3_with_school() -> list[dict]:
+    fam = families.test_family(3)
+    for m in fam["members"]:
+        if m.get("school"):
+            m["school"] = dict(SCHOOL)
+    return fam["members"]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self._orig = tools.CLIENT_FACTORY
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fake_fetch,
+                                                    snapshot_root=self.tmp / "snap", cache_root=self.tmp / "cache")
+        # 기준일 당일 아침에 실행하는 상황으로 맞춘다(특보는 당일·저장본에서만 본다)
+        self._today = tools.config.today_kst
+        tools.config.today_kst = lambda: "2026-12-08"
+
+    def tearDown(self):
+        tools.CLIENT_FACTORY = self._orig
+        tools.config.today_kst = self._today
+
+    @staticmethod
+    def texts(result, topic=None, level=None):
+        return [i["text"] for i in result["items"]
+                if (topic is None or i["topic"] == topic) and (level is None or i["level"] == level)]
+
+
+class RuleTests(unittest.TestCase):
+    def test_neis_dish_parsing(self):
+        d = allergy.parse_neis_dishes("현미밥 <br/>땅콩멸치볶음 (4.5.13.)<br/>우유 (2.)")
+        self.assertEqual(d[1], {"name": "땅콩멸치볶음", "codes": [4, 5, 13]})
+        self.assertEqual(allergy.NEIS_ALLERGENS[4], "땅콩")
+        self.assertEqual(allergy.NEIS_ALLERGENS[5], "대두")
+        self.assertEqual(allergy.NEIS_ALLERGENS[6], "밀")
+
+    def test_school_hits_only_matching_codes(self):
+        d = allergy.parse_neis_dishes("땅콩멸치볶음 (4.5.13.)<br/>우유 (2.)")
+        hits = allergy.school_meal_hits(d, ["땅콩"])
+        self.assertEqual(hits, [{"dish": "땅콩멸치볶음", "allergens": ["땅콩(4번)"]}])
+
+    def test_pasted_menu_scenario7(self):
+        hits, clear = allergy.pasted_menu_hits("쌀밥, 소고기미역국, 달걀말이, 깍두기, 요구르트", ["달걀"])
+        self.assertEqual(hits, [{"dish": "달걀말이", "allergens": ["난류"]}])
+        self.assertEqual(clear, ["쌀밥", "소고기미역국", "깍두기", "요구르트"])
+
+    def test_milk_is_not_wheat(self):
+        hits, _ = allergy.pasted_menu_hits("딸기밀크", ["밀"])
+        self.assertEqual(hits, [])
+
+    def test_air_sensitive_is_one_step_stricter(self):
+        self.assertEqual(aw.air_advice(1, False)[0], "참고")
+        level, grade, _ = aw.air_advice(1, True)
+        self.assertEqual((level, aw.GRADES[grade]), ("할 일", "나쁨"))
+
+    def test_morning_pick_ignores_later_hours(self):
+        rows = [{"dataTime": "2026-12-08 08:00"}, {"dataTime": "2026-12-08 06:00"}]
+        self.assertEqual(aw.pick_morning(rows, "2026-12-08", 7)["dataTime"], "2026-12-08 06:00")
+
+    def test_warning_parsing(self):
+        w = aw.parse_warnings("o 한파주의보 : 서울, 경기도\no 건조주의보 : 강원도", "서울")
+        self.assertEqual([x["kind"] for x in w], ["한파"])
+
+    def test_ingredient_overlap(self):
+        a = medicine.split_ingredients("[M040702]아세트아미노펜|[M1]클로르페니라민말레산염")
+        b = medicine.split_ingredients("[M040702]아세트아미노펜|[M2]트라마돌염산염")
+        self.assertEqual(medicine.overlapping(a, b), ["아세트아미노펜"])
+
+    def test_welfare_new_window(self):
+        self.assertTrue(welfare.is_new("20261201", "2026-12-08"))
+        self.assertTrue(welfare.is_new("20261208", "2026-12-08"))
+        self.assertFalse(welfare.is_new("20261130", "2026-12-08"))
+        self.assertFalse(welfare.is_new("20261209", "2026-12-08"))
+        self.assertEqual(welfare.life_stage(24), "청년")
+        self.assertEqual(welfare.life_stage(5), "영유아")
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_record_then_replay_without_network(self):
+        tmp = Path(tempfile.mkdtemp())
+        rec = DataClient("2026-12-08", mode="record", fetcher=fake_fetch, snapshot_root=tmp, cache_root=tmp / "c")
+        body = rec.get("kma", "https://x/getVilageFcst", {"serviceKey": "SECRET", "nx": 61})
+        saved = list((tmp / "2026-12-08").rglob("*.json"))
+        self.assertEqual(len(saved), 1)
+        self.assertNotIn("SECRET", saved[0].read_text(encoding="utf-8"))  # 키는 저장하지 않음
+
+        def no_network(url, params):
+            raise AssertionError("재생 중에는 인터넷을 쓰면 안 됨")
+        rep = DataClient("2026-12-08", mode="auto", fetcher=no_network, snapshot_root=tmp, cache_root=tmp / "c")
+        self.assertTrue(rep.replaying)
+        self.assertEqual(rep.get("kma", "https://x/getVilageFcst", {"serviceKey": "OTHER", "nx": 61}), body)
+        with self.assertRaises(DataUnavailable):
+            rep.get("kma", "https://x/getVilageFcst", {"nx": 99})
+
+
+class ScenarioTests(Base):
+    """기획서 5장 테스트 시나리오의 판정 부분."""
+
+    def test_s1_family3_briefing_parts(self):
+        meal = tools.check_school_meal("2026-12-08", 3, family3_with_school())
+        risky = self.texts(meal, "급식 알레르기", "위험")
+        self.assertEqual(len(risky), 1)
+        self.assertIn("땅콩멸치볶음", risky[0])
+        self.assertIn("땅콩(4번)", risky[0])
+
+        air = tools.check_air_weather("2026-12-08", 3)
+        sib = [i for i in air["items"] if i["who"] == "동생"]
+        self.assertEqual(sib[0]["grade"], "나쁨")  # 보통(07시 값) → 천식 기준 나쁨
+        self.assertTrue(any(i["topic"] == "기상특보" and "한파" in i["text"] for i in air["items"]))
+        self.assertEqual(air["items"][0]["level"], "위험")  # 위험이 맨 위
+
+        meds = tools.check_medicine(family_id=3)
+        sched = self.texts(meds, "오늘 드실 약")
+        self.assertEqual(len(sched), 1)
+        self.assertTrue(sched[0].startswith("아침:"))
+
+    def test_s2_otc_acetaminophen_overlap(self):
+        r = tools.check_medicine("판콜에이", "할머니", 3, as_of="2026-12-08")
+        top = r["items"][0]
+        self.assertEqual((top["level"], top["topic"]), ("위험", "성분 중복"))
+        self.assertIn("아세트아미노펜", top["text"])
+        self.assertIn("울트라셋이알서방정", top["text"])
+        self.assertTrue(any(i["topic"] == "노인주의" for i in r["items"]))
+        self.assertIn("약사님께", r["pharmacist_memo"])
+
+    def test_s3_family1_no_allergy_or_medicine_warning(self):
+        members = families.test_family(1)["members"]
+        members[0]["school"] = dict(SCHOOL)
+        meal = tools.check_school_meal("2026-12-08", 1, members)
+        self.assertEqual(self.texts(meal, level="위험"), [])
+        sup = tools.find_family_support("2026-12-08", 1)
+        whos = {i["who"] for i in sup["items"]}
+        self.assertTrue({"딸", "큰아들"} <= whos)
+        self.assertTrue(any("청년월세" in t for t in self.texts(sup)))
+
+    def test_s4_new_support_on_top(self):
+        r = tools.find_family_support("2026-12-08", 4, member_name="아이")
+        first = r["items"][0]
+        self.assertTrue(first["new"])
+        self.assertIn("[새 지원]", first["text"])
+        self.assertFalse(any("오래된 지원" in t and "[새 지원]" in t for t in self.texts(r)))
+
+    def test_s6_honest_errors(self):
+        members = copy.deepcopy(family3_with_school())
+        grandma = next(m for m in members if m["name"] == "할머니")
+        grandma["medicines"].append({"name": "없는약정", "times": ["아침"]})
+        r = tools.check_medicine(member_name="할머니", family_id=3, members=members)
+        self.assertTrue(any("‘없는약정’은(는) 찾을 수 없는 약" in t for t in self.texts(r)))
+
+        xmas = tools.check_school_meal("2026-12-25", 3, family3_with_school(), member_name="아들")
+        self.assertIn("기독탄신일 공휴일이라 급식이 없어요.", self.texts(xmas, "급식"))
+
+        march = tools.check_school_meal("2027-03-02", 3, family3_with_school(), member_name="아들")
+        self.assertIn("학교가 아직 이날 식단을 올리지 않았어요.", self.texts(march, "급식"))
+
+    def test_s7_daycare_pasted_menu(self):
+        r = tools.check_school_meal(family_id=2, member_name="둘째",
+                                    pasted_menu="쌀밥, 소고기미역국, 달걀말이, 깍두기, 요구르트")
+        risky = self.texts(r, level="위험")
+        self.assertEqual(len(risky), 1)
+        self.assertIn("달걀말이", risky[0])
+
+    def test_same_input_same_output(self):
+        a = tools.check_medicine("판콜에이", "할머니", 3, as_of="2026-12-08")
+        b = tools.check_medicine("판콜에이", "할머니", 3, as_of="2026-12-08")
+        self.assertEqual(json.dumps(a, ensure_ascii=False), json.dumps(b, ensure_ascii=False))
+
+    def test_test_family_is_read_only(self):
+        members = families.test_family(3)["members"]
+        members[0]["allergies"].append("우유")
+        self.assertEqual(families.test_family(3)["members"][0]["allergies"], ["땅콩"])
+
+
+if __name__ == "__main__":
+    unittest.main()

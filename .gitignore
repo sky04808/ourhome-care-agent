@@ -1,0 +1,14 @@
+# 비밀값
+.env
+*.key
+
+# 파이썬
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# 당일 캐시 (저장본 snapshots/ 는 커밋함)
+cache/

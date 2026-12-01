@@ -1,0 +1,85 @@
+"""우리집 돌봄 MCP 서버. 도구 4개를 Streamable HTTP(/mcp)로 내보낸다.
+
+실행: python -m ourhome.server            (기본 0.0.0.0:8000/mcp)
+     python -m ourhome.server --stdio    (로컬 테스트용)
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from . import tools
+
+INSTRUCTIONS = (
+    "우리집 돌봄 MCP. 가족 프로필(테스트 가족 1~4 또는 구성원 정보)을 받아 급식 알레르기, 공기·날씨, "
+    "일반약 병용, 가족 지원 후보를 공공데이터와 규칙으로 판정한다. 결과의 level(위험/할 일/참고)과 "
+    "text, source 는 바꾸지 말고 그대로 전달한다. 기준일(as_of)을 받은 대화에서는 모든 도구에 같은 as_of 를 넘긴다."
+)
+
+server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructions=INSTRUCTIONS, version="0.1.0")
+
+MEMBERS_DOC = (
+    "members: 구성원 목록(선택). 각 항목 예: {name:'아들', age:9, school:{atpt:'B10', code:'7010000'}, "
+    "allergies:['땅콩'], conditions:['천식'], medicines:[{name:'울트라셋이알서방정', times:['아침','저녁']}], "
+    "household:['장애인']}. 대화 중 프로필을 고쳤다면 고친 전체 목록을 넘긴다(테스트 가족 원본은 바뀌지 않음)."
+)
+
+
+@server.tool(name="check_school_meal", title="급식 알레르기 확인")
+def check_school_meal(as_of: str | None = None, family_id: int | None = None,
+                      members: list[dict[str, Any]] | None = None, member_name: str | None = None,
+                      pasted_menu: str | None = None) -> dict:
+    """학교 급식(NEIS) 알레르기 번호를 아이 알레르기와 대조하고 학사일정·공휴일을 확인한다.
+    유치원·어린이집은 pasted_menu(보호자가 붙여넣은 식단 글)를 재료 사전과 대조한다.
+    as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때."""
+    return tools.check_school_meal(as_of, family_id, members, member_name, pasted_menu)
+
+
+@server.tool(name="check_air_weather", title="질환별 공기·날씨 안내")
+def check_air_weather(as_of: str | None = None, family_id: int | None = None,
+                      members: list[dict[str, Any]] | None = None,
+                      region: dict[str, Any] | None = None) -> dict:
+    """에어코리아 측정값, 기상청 단기예보·특보로 마스크·옷차림·우산·특보 안내를 만든다.
+    천식·아토피 등이 있는 구성원은 한 단계 엄격한 기준을 적용한다.
+    region 예: {ctpv:'서울특별시', sgg:'강남구', station:'강남구', nx:61, ny:126, warn_area:'서울'}."""
+    return tools.check_air_weather(as_of, family_id, members, region)
+
+
+@server.tool(name="check_medicine", title="일반약 병용 확인")
+def check_medicine(otc_name: str | None = None, member_name: str | None = None,
+                   family_id: int | None = None, members: list[dict[str, Any]] | None = None,
+                   as_of: str | None = None) -> dict:
+    """otc_name(사려는 일반약)을 구성원의 처방약과 비교해 같은 주성분 중복, DUR 병용금기·노인주의·
+    연령금기·효능군 중복을 확인하고 약사에게 보여줄 메모를 만든다.
+    otc_name 없이 부르면 오늘 드실 약 시간표와 약 이름 확인만 한다. 진단·용량 판단은 하지 않는다."""
+    return tools.check_medicine(otc_name, member_name, family_id, members, as_of)
+
+
+@server.tool(name="find_family_support", title="가족 지원 찾기")
+def find_family_support(as_of: str | None = None, family_id: int | None = None,
+                        members: list[dict[str, Any]] | None = None,
+                        region: dict[str, Any] | None = None, member_name: str | None = None) -> dict:
+    """구성원마다 나이·가구상황·지역 조건에 맞는 중앙부처·지자체 복지서비스 후보를 찾는다.
+    지자체 서비스의 최종수정일이 기준일 7일 안이면 new=true(새 지원)로 표시한다.
+    소득 등 세부 선정기준은 판정하지 않는다."""
+    return tools.find_family_support(as_of, family_id, members, region, member_name)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--stdio", action="store_true", help="표준입출력으로 실행(로컬 테스트)")
+    args = p.parse_args()
+    if args.stdio:
+        server.run("stdio")
+        return
+    server.run("streamable-http",
+               host=os.environ.get("OURHOME_HOST", "0.0.0.0"),
+               port=int(os.environ.get("OURHOME_PORT", "8000")),
+               stateless_http=True)
+
+
+if __name__ == "__main__":
+    main()

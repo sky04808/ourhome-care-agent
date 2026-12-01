@@ -1,0 +1,82 @@
+"""설정값. API 키는 환경변수에서만 읽는다(코드·저장소에 절대 적지 않음)."""
+from __future__ import annotations
+
+import datetime as dt
+import os
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+SNAPSHOT_DIR = ROOT / "snapshots"
+CACHE_DIR = ROOT / "cache"
+
+KST = ZoneInfo("Asia/Seoul")
+
+# 심사용 기준일. 이날 오전 7시 공공데이터 응답을 snapshots/ 에 저장해 재생한다.
+JUDGING_BASE_DATE = "2026-12-08"
+# 기준일 데이터에서 '아침' 값으로 쓰는 시각
+MORNING_HOUR = 7
+
+
+def load_dotenv(path: Path = ROOT / ".env") -> None:
+    """의존성 없이 .env 를 읽는다. 이미 설정된 환경변수는 덮어쓰지 않는다."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+
+load_dotenv()
+
+
+def neis_key() -> str:
+    return os.environ.get("NEIS_API_KEY", "")
+
+
+def data_go_kr_key() -> str:
+    return os.environ.get("DATA_GO_KR_API_KEY", "")
+
+
+def snapshot_mode() -> str:
+    return os.environ.get("OURHOME_SNAPSHOT_MODE", "auto").lower()
+
+
+def today_kst() -> str:
+    return dt.datetime.now(KST).date().isoformat()
+
+
+def parse_date(value: str | None) -> str:
+    """'2026-12-08', '20261208', '2026.12.08' 등을 'YYYY-MM-DD' 로 맞춘다. 비어 있으면 오늘."""
+    if not value:
+        return today_kst()
+    digits = "".join(ch for ch in value if ch.isdigit())
+    if len(digits) != 8:
+        raise ValueError(f"날짜 형식을 알 수 없어요: {value}")
+    d = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+    return d.isoformat()
+
+
+def ymd(date_iso: str) -> str:
+    return date_iso.replace("-", "")
+
+
+# --- 기관 API 주소 ---------------------------------------------------------
+# 확인 필요(TODO-VERIFY): 아래 경로와 버전은 각 기관 기술문서로 한 번 더 확인한다.
+NEIS_BASE = "https://open.neis.go.kr/hub"
+AIRKOREA_REALTIME = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMsrstnAcctoRltmMesureDnsty"
+AIRKOREA_FORECAST = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMinuDustFrcstDspth"
+KMA_VILAGE_FCST = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst"
+KMA_WARNING_STATUS = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getPwnStatus"
+DUR_BASE = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
+EASY_DRUG = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList"
+DRUG_PERMIT = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService06/getDrugPrdtPrmsnInq06"
+WELFARE_CENTRAL_LIST = "https://apis.data.go.kr/B554287/NationalWelfareInformationsV001/NationalWelfarelistV001"
+WELFARE_CENTRAL_DETAIL = "https://apis.data.go.kr/B554287/NationalWelfareInformationsV001/NationalWelfaredetailedV001"
+WELFARE_LOCAL_LIST = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist"
+WELFARE_LOCAL_DETAIL = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfaredetailed"
+HOLIDAY = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo"

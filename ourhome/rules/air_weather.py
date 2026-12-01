@@ -1,0 +1,137 @@
+"""공기·날씨 판정 규칙. 등급은 환경부 통합대기 기준 구간으로 직접 계산한다."""
+from __future__ import annotations
+
+GRADES = ["좋음", "보통", "나쁨", "매우나쁨"]
+# 상한값(이하이면 그 등급). 환경부 미세먼지 예보 등급 기준(㎍/㎥)
+PM10_CUTS = [30, 80, 150]
+PM25_CUTS = [15, 35, 75]
+SENSITIVE = {"천식", "아토피", "비염", "호흡기", "기관지"}
+
+
+def _grade(value: float, cuts: list[int]) -> int:
+    for i, cut in enumerate(cuts):
+        if value <= cut:
+            return i
+    return 3
+
+
+def _num(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def pick_morning(rows: list[dict], date_iso: str, hour: int) -> dict | None:
+    """기준일 hour시 측정값. 없으면 그 시각 이전 가장 가까운 값."""
+    target = f"{date_iso} {hour:02d}:00"
+    usable = [r for r in rows if r.get("dataTime") and r["dataTime"] <= target
+              and r["dataTime"][:10] == date_iso]
+    if not usable:
+        return None
+    exact = [r for r in usable if r["dataTime"] == target]
+    return exact[0] if exact else max(usable, key=lambda r: r["dataTime"])
+
+
+def base_grade(row: dict) -> dict | None:
+    pm10, pm25 = _num(row.get("pm10Value")), _num(row.get("pm25Value"))
+    parts = []
+    if pm10 is not None:
+        parts.append(("미세먼지", pm10, _grade(pm10, PM10_CUTS)))
+    if pm25 is not None:
+        parts.append(("초미세먼지", pm25, _grade(pm25, PM25_CUTS)))
+    if not parts:
+        return None
+    worst = max(parts, key=lambda p: p[2])
+    return {"grade": worst[2], "by": worst[0], "pm10": pm10, "pm25": pm25,
+            "time": row.get("dataTime")}
+
+
+def is_sensitive(member: dict) -> bool:
+    return any(c in SENSITIVE for c in member.get("conditions", []))
+
+
+def air_advice(grade: int, sensitive: bool) -> tuple[str, int, str]:
+    """(분류, 적용 등급, 안내문). 민감 프로필은 한 단계 엄격하게 본다."""
+    g = min(grade + 1, 3) if sensitive else grade
+    if g == 0:
+        return "참고", g, "실외활동 괜찮아요."
+    if g == 1:
+        return "참고", g, "평소처럼 지내도 돼요."
+    if g == 2:
+        return "할 일", g, "마스크(KF80 이상)를 챙기고 오래 뛰는 실외활동은 줄여 주세요."
+    return "위험", g, "KF94 마스크를 쓰고 실외활동은 피하세요. 체육 시간이 있으면 선생님께 알려 주세요."
+
+
+def forecast_summary(items: list[dict], date_iso: str, hour: int) -> dict | None:
+    ymd = date_iso.replace("-", "")
+    day = [i for i in items if i.get("fcstDate") == ymd]
+    if not day:
+        return None
+    def val(cat: str, time: str | None = None):
+        for i in day:
+            if i.get("category") == cat and (time is None or i.get("fcstTime") == time):
+                return i.get("fcstValue")
+        return None
+    morning = f"{hour:02d}00"
+    tmp = _num(val("TMP", morning))
+    tmn, tmx = _num(val("TMN")), _num(val("TMX"))
+    daytime = [i for i in day if "0700" <= i.get("fcstTime", "") <= "1800"]
+    pop = max((_num(i["fcstValue"]) or 0 for i in daytime if i.get("category") == "POP"), default=0)
+    pty = sorted({i["fcstValue"] for i in daytime if i.get("category") == "PTY" and i["fcstValue"] != "0"})
+    return {"tmp_morning": tmp, "tmn": tmn, "tmx": tmx, "pop_max": pop, "pty": pty}
+
+
+PTY_NAMES = {"1": "비", "2": "비나 눈", "3": "눈", "4": "소나기"}
+
+
+def clothing(temp: float | None) -> str | None:
+    if temp is None:
+        return None
+    if temp <= -5:
+        return "두꺼운 패딩에 목도리·장갑까지 챙겨 주세요."
+    if temp <= 4:
+        return "패딩이나 두꺼운 외투가 필요해요."
+    if temp <= 11:
+        return "코트나 점퍼를 입혀 주세요."
+    if temp <= 16:
+        return "가벼운 외투를 챙겨 주세요."
+    if temp <= 22:
+        return "긴팔이면 충분해요."
+    return "반팔로 시원하게 입혀 주세요."
+
+
+def rain_advice(summary: dict) -> str | None:
+    if summary["pty"]:
+        kinds = "·".join(PTY_NAMES.get(p, p) for p in summary["pty"])
+        return f"낮에 {kinds} 예보가 있어요. 우산을 챙겨 주세요."
+    if summary["pop_max"] >= 60:
+        return f"낮 강수확률이 {int(summary['pop_max'])}%예요. 우산을 챙겨 주세요."
+    return None
+
+
+WARNING_KINDS = ("한파", "폭염", "대설", "강풍", "호우", "태풍", "황사", "풍랑", "건조")
+WARNING_ADVICE = {
+    "한파": "어르신과 아이는 이른 아침 외출을 줄이고 보온에 신경 써 주세요.",
+    "폭염": "한낮 외출을 피하고 물을 자주 마시게 해 주세요.",
+    "대설": "길이 미끄러워요. 등하굣길과 어르신 외출을 조심해 주세요.",
+    "강풍": "바람이 강해요. 간판·나뭇가지 아래를 피해 다니세요.",
+    "호우": "비가 많이 와요. 하천·지하 공간을 피해 주세요.",
+    "태풍": "외출을 자제하고 학교·기관 안내를 확인해 주세요.",
+    "황사": "마스크를 쓰고 실외활동을 줄여 주세요.",
+}
+
+
+def parse_warnings(status_text: str, area_keyword: str) -> list[dict]:
+    """특보현황 문구('o 한파주의보 : 서울, 경기도(…)')에서 우리 지역에 걸린 특보를 찾는다."""
+    found = []
+    for line in (status_text or "").splitlines():
+        line = line.strip().lstrip("o○•-").strip()
+        if ":" not in line:
+            continue
+        name, areas = line.split(":", 1)
+        name = name.strip()
+        kind = next((k for k in WARNING_KINDS if k in name), None)
+        if kind and area_keyword and area_keyword in areas:
+            found.append({"name": name, "kind": kind, "advice": WARNING_ADVICE.get(kind, "기상 정보를 확인해 주세요.")})
+    return found
