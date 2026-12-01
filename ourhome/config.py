@@ -34,6 +34,10 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
 load_dotenv()
 
 
+def now_kst_hour() -> int:
+    return dt.datetime.now(KST).hour
+
+
 def neis_key() -> str:
     return os.environ.get("NEIS_API_KEY", "")
 

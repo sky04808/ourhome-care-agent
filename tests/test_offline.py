@@ -223,6 +223,33 @@ class SnapshotTests(unittest.TestCase):
             rep.get("kma", "https://x/getVilageFcst", {"nx": 99})
 
 
+    def test_air_realtime_refreshes_every_hour(self):
+        """미세먼지 실시간은 시각이 바뀌면 다시 받고, 같은 시각 안에서는 다시 쓴다. 저장본은 그대로."""
+        from ourhome import config
+        tmp = Path(tempfile.mkdtemp())
+        calls = []
+
+        def fetch(url, params):
+            calls.append(url)
+            return fake_fetch(url, params)
+        orig = config.now_kst_hour
+        try:
+            for hour in (9, 9, 14):
+                config.now_kst_hour = lambda h=hour: h
+                c = DataClient("2026-12-08", mode="live", fetcher=fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+                datagokr.air_realtime(c, "강남구")
+                datagokr.kma_warning_status(c)  # 하루 한 번이면 되는 조회
+            self.assertEqual(sum("Mesure" in u for u in calls), 2)   # 9시 1번 + 14시 1번
+            self.assertEqual(sum("Pwn" in u for u in calls), 1)
+            # 기준일 저장(record)은 시각 없이 저장해 재생 키가 바뀌지 않는다
+            rec = DataClient("2026-12-08", mode="record", fetcher=fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
+            datagokr.air_realtime(rec, "강남구")
+            rep = DataClient("2026-12-08", mode="auto", fetcher=lambda u, p: 1 / 0,
+                             snapshot_root=tmp / "s", cache_root=tmp / "c")
+            self.assertTrue(datagokr.air_realtime(rep, "강남구"))
+        finally:
+            config.now_kst_hour = orig
+
     def test_error_response_is_not_cached(self):
         """키를 고친 뒤 같은 날 다시 실행하면 예전 오류가 아니라 새 응답을 받아야 한다."""
         tmp = Path(tempfile.mkdtemp())
