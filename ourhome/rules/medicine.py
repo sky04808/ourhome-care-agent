@@ -103,6 +103,8 @@ def search_variants(name: str) -> list[str]:
         out.append(name.replace("밀리그램", "밀리그람"))
     elif "밀리그람" in name:
         out.append(name.replace("밀리그람", "밀리그램"))
+    if " " in name.strip():  # '어린이 타이레놀 현탁액' → '어린이타이레놀현탁액'
+        out.append(re.sub(r"\s+", "", name))
     stem = re.match(r"^\D+", name.strip())
     if stem and stem.group(0) != name.strip() and len(stem.group(0)) >= 2:
         out.append(stem.group(0))

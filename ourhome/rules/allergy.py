@@ -75,7 +75,7 @@ def parse_neis_dishes(ddish_nm: str) -> list[dict]:
         codes: list[int] = []
         for grp in _NUMS.findall(raw):
             codes += [int(x) for x in grp.replace(" ", "").split(".") if x.isdigit()]
-        name = _NUMS.sub("", raw).replace("*", "").strip()
+        name = re.sub(r"\(\s*\)", "", _NUMS.sub("", raw).replace("*", "")).strip()  # 빈 괄호 '()' 도 지운다
         out.append({"name": name, "codes": sorted(set(c for c in codes if c in NEIS_ALLERGENS))})
     return out
 

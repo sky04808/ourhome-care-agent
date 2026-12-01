@@ -172,6 +172,14 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
 
 
 # 2026년 인천 행정체제 개편 전 이름 → 지금 이름
+# 새 구 → 나뉘기 전 구(2026-07 인천 행정체제 개편). 복지 API 이름 대체용
+NEW_SGG_FROM: dict[tuple[str, str], list[str]] = {
+    ("인천광역시", "검단구"): ["서구"],
+    ("인천광역시", "서해구"): ["서구"],
+    ("인천광역시", "영종구"): ["중구"],
+    ("인천광역시", "제물포구"): ["중구", "동구"],
+}
+
 OLD_SGG: dict[tuple[str | None, str], list[str]] = {
     ("인천광역시", "남구"): ["미추홀구"],
     ("인천광역시", "동구"): ["제물포구"],
@@ -248,6 +256,10 @@ def welfare_names(row: dict) -> list[tuple[str, str]]:
         names.append(("전라북도", sgg))
     if sgg != row["sgg"]:
         names.append((ctpv, row["sgg"]))
+    # 2026년에 새로 생긴 구는 복지 자료가 아직 옛 구 이름으로 올라와 있을 수 있다
+    names += [(ctpv, old) for old in NEW_SGG_FROM.get((ctpv, row["sgg"]), [])]
+    if len({r["sgg"] for r in table() if r["ctpv"] == ctpv}) == 1:  # 세종: 시·군·구 이름 없이 찾는다
+        names.append((ctpv, ""))
     return names
 
 
@@ -258,6 +270,11 @@ def complete(region: dict | None) -> dict:
         return reg
     if all(reg.get(k) for k in ("ctpv", "sgg", "nx", "ny", "station", "warn_area")):
         return reg
+    only = official_ctpv(reg.get("address") if not reg.get("ctpv") else reg.get("ctpv"))
+    if only and not reg.get("sgg") and (not reg.get("address") or official_ctpv(reg["address"])) \
+            and len({r["sgg"] for r in table() if r["ctpv"] == only}) > 1:
+        # '부산'처럼 시·도만 안 경우: 학교 찾기에는 이것으로 충분하다. 시·군·구가 꼭 필요한 도구가 따로 되묻는다
+        return {"ctpv": only}
     if reg.get("address") and not reg.get("sgg"):  # {ctpv, address}만 온 경우 주소를 쓴다
         row = find(None, reg["address"])
     elif reg.get("ctpv") or reg.get("sgg"):
