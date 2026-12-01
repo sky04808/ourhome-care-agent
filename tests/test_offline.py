@@ -939,6 +939,21 @@ class DrugNameIndexTests(unittest.TestCase):
         self.assertEqual(rep["problems"], {})
         self.assertEqual(rep["counts"]["한글: 그 약"], len(self.ITEMS))
 
+    def test_live_sample_keeps_going_on_api_error(self):
+        from ourhome.client import DataUnavailable
+        from scripts import check_drugs
+        items = [list(i) for i in self.ITEMS]
+        fake = check_drugs.FakeSearch([i[0] for i in items])
+
+        def search(q):  # 실제 API 대신: 한 품목만 서버 오류
+            if q.startswith("무명정"):
+                raise DataUnavailable("mfds", "System Error")
+            return fake(q)
+        rep = check_drugs.audit(items, search=search, only=items[:3] + [["무명정", "", 1]])
+        self.assertEqual(rep["counts"]["품목"], 4)
+        self.assertEqual(rep["counts"]["API 오류"], 1)
+        self.assertEqual(list(rep["problems"]), ["API 오류"])
+
 
 
 class MedicineEnglishDurTests(Base):
