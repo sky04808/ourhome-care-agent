@@ -53,7 +53,7 @@ def region_calls(base: str, address: str, school: str | None) -> list[tuple[str,
             m["school"] = {"name": school} if school else {"type": "daycare", "name": "어린이집"}
     kw = {"as_of": base, "family_id": 3, "members": members, "region": {"address": address}}
     return [
-        (f"{address} 급식", tools.check_school_meal, kw),
+        (f"{address} 급식" + (f"({school})" if school else ""), tools.check_school_meal, kw),
         (f"{address} 공기·날씨", tools.check_air_weather, kw),
         (f"{address} 지원", tools.find_family_support, kw),
     ]
