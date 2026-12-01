@@ -348,6 +348,10 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     asked_as = None
     if otc_name and medicine.korean_name(otc_name):  # 'Tylenol' → '타이레놀'로 찾고 그렇게 말한다
         asked_as, otc_name = otc_name, medicine.korean_name(otc_name)
+    elif otc_name and len(medicine.english_candidates(otc_name)) > 1:  # 'Ibuprofen'처럼 맞는 제품이 여럿
+        cands = medicine.english_candidates(otc_name)
+        raise ValueError(f"‘{otc_name}’에 맞는 허가 제품이 여러 개예요({', '.join(cands[:3])} 등). "
+                         "상자에 적힌 제품 이름을 알려 주세요.")
     if otc_name and not family_id and not members:
         # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
         members = [{"name": member_name or "가족"}]
