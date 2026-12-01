@@ -295,6 +295,9 @@ def _dur_by_ingredient(client: DataClient, kind: str, ingredient: str) -> list[d
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | None = None, members: list[dict] | None = None,
                    as_of: str | None = None) -> dict:
+    if otc_name and not family_id and not members:
+        # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
+        members = [{"name": member_name or "가족"}]
     fam = families.resolve(family_id, members)
     client = _client(as_of)
     rep = Report(fam, client)
@@ -414,9 +417,14 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         rep.fail(e, "DUR")
 
     if not findings:
-        rep.add("참고", who_name, "병용 확인",
-                f"확인한 범위(성분 중복, DUR 병용금기·노인주의·연령금기·효능군 중복)에서 ‘{otc_name}’과 겹치는 주의 항목은 없었어요.",
-                "식약처 DUR·허가정보")
+        if rx_info:
+            text = (f"확인한 범위(성분 중복, DUR 병용금기·노인주의·연령금기·효능군 중복)에서 "
+                    f"‘{otc_name}’{josa(otc_name, '과/와')} 겹치는 주의 항목은 없었어요.")
+        else:  # 비교할 복용 약이 없으면 '겹치지 않음'이라고 단정하지 않는다
+            text = "등록된 복용 약이 없어 함께 먹는 약과의 비교는 하지 않았어요."
+            if who is None or who.get("age") is None:
+                text += " 드실 분의 나이를 알려 주시면 어르신·어린이 주의 성분도 확인할게요."
+        rep.add("참고", who_name, "병용 확인", text, "식약처 DUR·허가정보")
     if easy:
         rep.add("참고", who_name, "약 설명", f"효능: {medicine.short(easy.get('efcyQesitm', ''), 80)} 주의: {medicine.short(easy.get('atpnQesitm', ''), 100)}",
                 "식약처 e약은요")
