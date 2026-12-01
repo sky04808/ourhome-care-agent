@@ -805,3 +805,13 @@ class SchoolAuditTests(unittest.TestCase):
         rep = audit(rows)
         self.assertEqual(rep["counts"]["학교 코드 없음(개교 전, 점검 제외)"], 2)
         self.assertEqual(rep["problems"], {})
+
+    def test_invisible_chars_and_decomposed_hangul(self):
+        import unicodedata
+
+        from ourhome import regions, server
+        for a in (unicodedata.normalize("NFD", "전라북도 전주시 완산구 홍산로 111"),
+                  "\ufeff전라북도 전주시 완산구", "전라북도\u200b 전주시\u00a0완산구"):
+            self.assertEqual(regions.complete({"address": a})["sgg"], "전주시완산구")
+        got = server._plain({"name": unicodedata.normalize("NFD", "아들"), "allergies": ["땅콩\u200b"], "age": 9})
+        self.assertEqual(got, {"name": "아들", "allergies": ["땅콩"], "age": 9})

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from functools import lru_cache
 
 from . import config
@@ -76,8 +77,16 @@ def table() -> list[dict]:
     return json.loads((config.DATA_DIR / "regions.json").read_text(encoding="utf-8"))
 
 
+def _plain(text: str | None) -> str:
+    """보이지 않는 글자(BOM·폭 없는 공백 등)를 빼고 한글 자모를 합친다(NFC). 복사·붙여넣기 주소 대비."""
+    if not text:
+        return ""
+    text = unicodedata.normalize("NFC", str(text))
+    return "".join(" " if ch == "\u00a0" else ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
 def _squash(text: str | None) -> str:
-    return re.sub(r"\s+", "", text or "")
+    return re.sub(r"\s+", "", _plain(text))
 
 
 def official_ctpv(name: str | None) -> str | None:
@@ -121,7 +130,7 @@ def split_address(text: str) -> tuple[str | None, str]:
 
 def _drop_tag(s: str | None) -> str | None:
     """앞에 붙은 '(본교)'·'[분교]' 같은 꼬리표를 뗀다."""
-    return re.sub(r"^\s*(?:[(\[][^)\]]*[)\]]\s*)+", "", s) if s else s
+    return re.sub(r"^\s*(?:[(\[][^)\]]*[)\]]\s*)+", "", _plain(s)) if s else s
 
 
 def find(ctpv: str | None, sgg: str | None) -> dict:
