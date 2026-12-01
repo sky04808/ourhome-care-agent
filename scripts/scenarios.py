@@ -71,7 +71,8 @@ def run(mode: str, base: str = BASE) -> int:
     return problems
 
 
-MARK = {"위험": "⚠️", "할 일": "✅", "참고": "ℹ️"}
+# ✅ 는 "괜찮아요"로 읽혀서 할 일(챙길 것)에는 쓰지 않는다
+MARK = {"위험": "⚠️", "할 일": "📌", "참고": "ℹ️"}
 
 
 def brief_lines(name: str, res: dict) -> list[str]:

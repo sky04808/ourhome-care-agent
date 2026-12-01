@@ -105,8 +105,64 @@ def fits_name(service: dict, member: dict) -> bool:
     return True
 
 
+# 이름에 이 말이 있으면 그 상황인 가족만 받는 서비스(가족 프로필 household 에 같은 말이 있어야 후보로 둔다)
+# 2026-12-01 실제 결과 검토: 아이에게 '입양아동 지원', 24세 아들에게 '자립준비청년 자립수당', 38세 엄마에게 '신혼부부' 지원이 떴다
+STATUS_WORDS = ("입양", "자립준비", "보호종료", "위탁", "신혼", "한부모", "조손", "다문화", "탈북", "북한이탈",
+                "보훈", "국가유공", "참전")
+
+# 이름에 대상 나이를 뜻하는 말이 있으면 그 나이(만 나이, 이상·이하)만 후보로 둔다.
+# 낱말 뜻(영아 0~2세, 영유아 0~6세, 청년 19~39세, 노인 65세 이상 등)과 이름에 나이가 박힌 제도(2026년 기준)만 적는다.
+AGE_WORDS = (
+    ("부모급여", 0, 1),    # 0~23개월
+    ("영아", 0, 2),
+    ("영유아", 0, 6),
+    ("유아학비", 3, 5),
+    ("누리과정", 3, 5),
+    ("양육수당", 0, 7),    # 86개월 미만
+    ("아동수당", 0, 8),    # 2026년 만 9세 미만
+    ("청년", 19, 39),
+    ("신중년", 50, 69),
+    ("고령자", 50, 150),
+    ("시니어", 50, 150),
+    ("50+", 50, 150),
+    ("노인", 65, 150),
+    ("어르신", 65, 150),
+)
+# '노인 가족 돌봄'처럼 어르신을 모시는 가족을 위한 서비스는 나이 규칙을 적용하지 않는다
+CARER_WORDS = ("가족", "보호자", "부양")
+
+
+def _flags(member: dict, family: dict) -> set[str]:
+    return set(member.get("household", [])) | set(family.get("household", []))
+
+
+def fits_status(service: dict, member: dict, family: dict) -> bool:
+    name = service.get("servNm") or ""
+    flags = _flags(member, family)
+    for w in STATUS_WORDS:
+        if w in name and not any(w in f for f in flags):
+            return False
+    return True
+
+
+def fits_age(service: dict, member: dict) -> bool:
+    name = service.get("servNm") or ""
+    age = member.get("age")
+    if age is None:
+        return True
+    for word, lo, hi in AGE_WORDS:
+        if word not in name:
+            continue
+        if word in ("노인", "어르신") and any(c in name for c in CARER_WORDS):
+            continue
+        if not lo <= int(age) <= hi:
+            return False
+    return True
+
+
 def fits(service: dict, member: dict, family: dict) -> bool:
-    return fits_target(service, member, family) and fits_name(service, member)
+    return (fits_target(service, member, family) and fits_name(service, member)
+            and fits_status(service, member, family) and fits_age(service, member))
 
 
 def is_new(last_mod_ymd: str, as_of_iso: str) -> bool:
@@ -130,12 +186,31 @@ def in_period(begin: str, end: str, as_of_iso: str) -> bool:
     return True
 
 
+# 소득 조건으로 보는 말(소득은 판정하지 않으므로 이런 서비스는 뒤로 보낸다)
+INCOME_WORDS = ("저소득", "기초생활", "차상위", "생계급여", "의료급여", "중위소득")
+# 생애주기가 이만큼 이상 걸쳐 있으면 누구나 받는 넓은 서비스로 본다
+BROAD_STAGES = 4
+
+
+def income_based(service: dict) -> bool:
+    text = _tags(service) + (service.get("servNm") or "") + (service.get("servDgst") or "")
+    return any(w in text for w in INCOME_WORDS)
+
+
+def stage_count(service: dict) -> int:
+    """목록 응답의 생애주기(중앙부처 lifeArray, 지자체 lifeNmArray: '청년,중장년,노년' 꼴) 개수. 없으면 넓은 것으로 본다."""
+    raw = service.get("lifeArray") or service.get("lifeNmArray") or ""
+    stages = {t.strip() for t in re.split(r"[,/]", raw) if t.strip()}
+    return len(stages) or len(LIFE_CODES)
+
+
 def rank(services: list[dict]) -> list[dict]:
-    """소득 조건이 없는 서비스 먼저, 그다음 조회수 많은 순, 같으면 서비스 ID 순(결과 순서를 고정).
-    소득은 판정하지 않으므로 생계급여처럼 저소득 대상 서비스가 모든 어른 맨 위에 오지 않게 한다."""
+    """1) 소득 조건이 없는 서비스 먼저(생계급여·월세대출처럼 소득을 보는 서비스가 모든 어른 맨 위에 오지 않게)
+    2) 그 나이대에 맞춘 서비스 먼저(생애주기 4개 이상에 걸친 넓은 서비스는 뒤로)
+    3) 조회수 많은 순, 같으면 서비스 ID 순(결과 순서를 고정)."""
     def views(s):
         try:
             return int(s.get("inqNum") or 0)
         except ValueError:
             return 0
-    return sorted(services, key=lambda s: ("저소득" in _tags(s), -views(s), s.get("servId", "")))
+    return sorted(services, key=lambda s: (income_based(s), stage_count(s) >= BROAD_STAGES, -views(s), s.get("servId", "")))

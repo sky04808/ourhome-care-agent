@@ -42,7 +42,8 @@ class Report:
     def done(self) -> dict:
         items = sorted(self.items, key=lambda i: (LEVEL_ORDER.get(i["level"], 9),
                                                    0 if i.get("new") else 1,
-                                                   self._order.get(i["who"], 99), i["topic"]))
+                                                   self._order.get((i.get("members") or [i["who"]])[0], 99),
+                                                   i["topic"]))
         return {"family": self.fam.get("name"), "as_of": self.client.as_of,
                 "data_basis": self.client.source_note(), "items": items,
                 "errors": self.errors, **self.extra}
@@ -405,6 +406,29 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 LOCAL_DETAIL_LIMIT = 40
 
 
+def _merge_same_service(rep: Report, searched: list[str]) -> None:
+    """같은 서비스가 여러 구성원에게 나오면 한 줄로 합친다(who: '아들·동생', 모두면 '가족').
+    members 에 구성원 이름을 그대로 남겨 화면에서 사람별로 거를 수 있게 한다."""
+    merged: dict[tuple, dict] = {}
+    out = []
+    for it in rep.items:
+        sid = it.get("serv_id")
+        if not sid:
+            out.append(it)
+            continue
+        key = (it["topic"], sid)
+        if key in merged:
+            merged[key]["members"].append(it["who"])
+            continue
+        it["members"] = [it["who"]]
+        merged[key] = it
+        out.append(it)
+    for it in merged.values():
+        ms = it["members"]
+        it["who"] = "가족" if len(ms) > 1 and set(ms) == set(searched) else "·".join(ms)
+    rep.items = out
+
+
 def find_family_support(as_of: str | None = None, family_id: int | None = None,
                         members: list[dict] | None = None, region: dict | None = None,
                         member_name: str | None = None) -> dict:
@@ -414,11 +438,13 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     reg = fam.get("region") or {}
     date = client.as_of
     seen: set[str] = set()
+    searched: list[str] = []
 
     for m in families.find_member(fam, member_name):
         age = m.get("age")
         if age is None:
             continue
+        searched.append(m["name"])
         stage = welfare.life_stage(int(age))
         life = welfare.LIFE_CODES[stage]
         target = welfare.target_code(m, fam)
@@ -479,6 +505,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         except DataUnavailable as e:
             rep.fail(e, "중앙부처 복지서비스")
 
+    _merge_same_service(rep, searched)
     rep.extra["notice"] = ("나이·가구상황·지역 조건에 맞는 지원 후보예요. 소득 등 세부 선정기준은 판정하지 않으니 "
                            "신청 전에 주민센터나 복지로에서 확인해 주세요.")
     return rep.done()
