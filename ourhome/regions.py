@@ -119,8 +119,14 @@ def split_address(text: str) -> tuple[str | None, str]:
     return None, flat
 
 
+def _drop_tag(s: str | None) -> str | None:
+    """앞에 붙은 '(본교)'·'[분교]' 같은 꼬리표를 뗀다."""
+    return re.sub(r"^\s*(?:[(\[][^)\]]*[)\]]\s*)+", "", s) if s else s
+
+
 def find(ctpv: str | None, sgg: str | None) -> dict:
     """시도·시군구 이름으로 표의 한 줄을 찾는다. 시도를 빼먹어도 시군구가 한 곳뿐이면 찾는다."""
+    ctpv, sgg = _drop_tag(ctpv), _drop_tag(sgg)
     if sgg and not ctpv and not any(r["sgg"] == _squash(sgg) for r in table()):
         ctpv, sgg = split_address(sgg)
     elif ctpv and not sgg and len(ctpv.split()) > 1:
@@ -300,10 +306,12 @@ def nearest_stations(stations: list[dict], lat: float, lon: float, limit: int = 
 
 
 def pick_school(rows: list[dict], name: str, region: dict | None) -> dict:
-    """NEIS 학교 검색 결과에서 한 곳을 고른다. 같은 이름이 여러 곳이면 사는 지역으로 좁힌다."""
+    """NEIS 학교 검색 결과에서 한 곳을 고른다. 같은 이름이 여러 곳이면 사는 지역으로 좁힌다.
+    학교 코드가 아직 없는 곳(개교 전 '(가칭)' 학교 등)도 후보에 넣어, 다른 지역 학교를 잘못 고르지 않게 한다."""
     target = _squash(name)
-    rows = [r for r in rows if r.get("ATPT_OFCDC_SC_CODE") and r.get("SD_SCHUL_CODE") and r.get("SCHUL_NM")]
-    exact = [r for r in rows if _squash(r.get("SCHUL_NM")) == target] or rows
+    rows = [r for r in rows if r.get("ATPT_OFCDC_SC_CODE") and r.get("SCHUL_NM")]
+    exact = [r for r in rows if _squash(_drop_tag(r.get("SCHUL_NM"))) == _squash(_drop_tag(name))
+             or _squash(r.get("SCHUL_NM")) == target] or rows
     reg = region or {}
     if len(exact) > 1 and reg.get("ctpv"):
         shorts = [reg["ctpv"], *CTPV_ALIASES.get(reg["ctpv"], [])]
@@ -312,10 +320,15 @@ def pick_school(rows: list[dict], name: str, region: dict | None) -> dict:
         sgg = city_of(reg.get("sgg") or "")
         near = [r for r in near if sgg and sgg in _squash(r.get("ORG_RDNMA"))] or near
         exact = near or exact
+    if len(exact) > 1 and reg.get("ctpv"):  # 지역으로 좁혔는데도 여럿이면 코드 있는 학교가 먼저
+        exact = [r for r in exact if r.get("SD_SCHUL_CODE")] or exact
     if not exact:
         raise RegionError(f"'{name}'{josa(name, '을/를')} NEIS 학교 목록에서 찾지 못했어요. 학교 이름을 정확히 알려 주세요.")
     if len(exact) > 1:
         where = ", ".join(sorted({f"{r.get('LCTN_SC_NM', '')} {r.get('SCHUL_NM', '')}" for r in exact})[:5])
         raise RegionError(f"'{name}'{josa(name, '이/가')} 여러 곳 있어요({where}). 사는 지역을 함께 알려 주세요.")
     r = exact[0]
+    if not r.get("SD_SCHUL_CODE"):
+        raise RegionError(f"{r['SCHUL_NM']}{josa(r['SCHUL_NM'], '은/는')} 아직 NEIS에 학교 코드가 없어요(개교 전). "
+                          "급식·학사일정은 개교 뒤에 볼 수 있어요.")
     return {"atpt": r["ATPT_OFCDC_SC_CODE"], "code": r["SD_SCHUL_CODE"], "name": r["SCHUL_NM"]}

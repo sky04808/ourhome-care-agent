@@ -780,3 +780,28 @@ class SchoolAuditTests(unittest.TestCase):
         self.assertEqual(rep["counts"]["정식+지역 맞음"], 4)
         self.assertEqual(rep["counts"]["줄임말+지역 맞음"], 4)
         self.assertEqual(rep["problems"], {})
+
+    def test_codeless_school_and_tagged_address(self):
+        from ourhome import regions
+        from scripts.check_schools import NameIndex, audit
+
+        def row(a, c, n, lctn, addr):
+            return {"ATPT_OFCDC_SC_CODE": a, "SD_SCHUL_CODE": c, "SCHUL_NM": n, "LCTN_SC_NM": lctn, "ORG_RDNMA": addr}
+        incheon = row("E10", "7331070", "삼산중학교", "인천광역시", "인천광역시 부평구 삼산로 1")
+        yangsan = row("S10", "", "삼산중학교", "경상남도", "경상남도 양산시 동면 금오2길 24")
+        dosol = row("B10", "7011484", "서울도솔학교", "서울특별시", "(본교)서울특별시 도봉구 평화로15번길 9-26")
+        rows = [incheon, yangsan, dosol, row("B10", "", "(가칭)서울산빛초등학교", "서울특별시", "서울특별시 송파구 위례서이로 10")]
+        idx = NameIndex(rows)
+        # 이름만이면 개교 전 학교가 있어도 되묻고, 양산을 알려 주면 개교 전이라고 말한다
+        with self.assertRaisesRegex(regions.RegionError, "여러 곳"):
+            regions.pick_school(idx.search("삼산중학교"), "삼산중학교", None)
+        with self.assertRaisesRegex(regions.RegionError, "개교 전"):
+            regions.pick_school(idx.search("삼산중"), "삼산중", regions.complete({"ctpv": "경상남도", "sgg": "양산시"}))
+        self.assertEqual(regions.pick_school(idx.search("삼산중"), "삼산중", regions.complete({"ctpv": "인천", "sgg": "부평구"}))["code"],
+                         "7331070")
+        with self.assertRaisesRegex(regions.RegionError, "개교 전"):
+            regions.pick_school(idx.search("서울산빛초"), "서울산빛초", None)
+        self.assertEqual(regions.complete({"address": "(본교)서울특별시 도봉구"})["sgg"], "도봉구")
+        rep = audit(rows)
+        self.assertEqual(rep["counts"]["학교 코드 없음(개교 전, 점검 제외)"], 2)
+        self.assertEqual(rep["problems"], {})
