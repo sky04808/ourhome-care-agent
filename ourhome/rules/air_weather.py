@@ -122,7 +122,45 @@ WARNING_ADVICE = {
 }
 
 
-def parse_warnings(status_text: str, area_keyword: str) -> list[dict]:
+def _area_groups(areas: str) -> list[tuple[str, list[str]]]:
+    """'서울, 경기도(가평, 양평), 부산' → [('서울', []), ('경기도', ['가평','양평']), ('부산', [])]"""
+    groups, depth, buf = [], 0, ""
+    for ch in areas + ",":
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+        if ch == "," and depth == 0:
+            part = buf.strip()
+            buf = ""
+            if not part:
+                continue
+            head, _, rest = part.partition("(")
+            items = [i.strip(" )") for i in rest.replace("(", ",").split(",") if i.strip(" )")] if rest else []
+            groups.append((head.strip(), items))
+        else:
+            buf += ch
+    return groups
+
+
+def area_hit(areas: str, spec: str | dict) -> bool:
+    """우리 동네가 특보 지역에 드는지.
+
+    spec 이 글자면 예전처럼 그 글자가 들어 있는지만 본다(테스트 가족 '서울').
+    dict 면 {'headers': 시도 묶음 이름들, 'zones': 우리 특보 구역 이름들}: 묶음 이름만 있으면 시도 전체,
+    괄호가 있으면 그 안에 우리 구역('가평', '부산동부' 등)이 있을 때만 해당한다.
+    """
+    if isinstance(spec, str):
+        return bool(spec) and spec in areas
+    headers, zones = spec.get("headers", []), spec.get("zones", [])
+    for head, items in _area_groups(areas):
+        if head in headers:
+            if not items or any(i.startswith(z) for i in items for z in zones):
+                return True
+    return False
+
+
+def parse_warnings(status_text: str, area: str | dict) -> list[dict]:
     """특보현황 문구('o 한파주의보 : 서울, 경기도(…)')에서 우리 지역에 걸린 특보를 찾는다."""
     found = []
     for line in (status_text or "").splitlines():
@@ -132,6 +170,6 @@ def parse_warnings(status_text: str, area_keyword: str) -> list[dict]:
         name, areas = line.split(":", 1)
         name = name.strip()
         kind = next((k for k in WARNING_KINDS if k in name), None)
-        if kind and area_keyword and area_keyword in areas:
+        if kind and area and area_hit(areas, area):
             found.append({"name": name, "kind": kind, "advice": WARNING_ADVICE.get(kind, "기상 정보를 확인해 주세요.")})
     return found

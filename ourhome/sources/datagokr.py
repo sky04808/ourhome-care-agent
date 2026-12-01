@@ -93,6 +93,14 @@ def air_realtime(client: DataClient, station: str) -> list[dict]:
     return _json_items(text, "에어코리아")
 
 
+def air_stations(client: DataClient, addr: str) -> list[dict]:
+    """주소(예: '부산')로 측정소 목록. ver 1.1 은 dmX=경도, dmY=위도(측정소정보 기술문서 v1.2)."""
+    text = client.get("airkorea", config.AIRKOREA_STATIONS, {
+        **_key(), "returnType": "json", "numOfRows": 1000, "pageNo": 1, "addr": addr, "ver": "1.1",
+    }, check=lambda t: _json_items(t, "에어코리아 측정소"))
+    return _json_items(text, "에어코리아 측정소")
+
+
 def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[dict]:
     text = client.get("airkorea", config.AIRKOREA_FORECAST, {
         **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,

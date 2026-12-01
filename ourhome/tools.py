@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from . import config, families
+from . import config, families, regions
 from .korean import josa
 from .client import DataClient, DataUnavailable
 from .rules import air_weather as aw
@@ -84,8 +84,8 @@ def _holiday_name(client: DataClient, date_iso: str) -> str | None:
 
 def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                       members: list[dict] | None = None, member_name: str | None = None,
-                      pasted_menu: str | None = None) -> dict:
-    fam = families.resolve(family_id, members)
+                      pasted_menu: str | None = None, region: dict | None = None) -> dict:
+    fam = families.resolve(family_id, members, region)
     client = _client(as_of)
     rep = Report(fam, client)
     date = client.as_of
@@ -129,8 +129,17 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             rep.add("참고", m["name"], "급식", f"{off}이라 급식이 없어요.", "한국천문연구원 특일 정보")
             continue
         if not sch.get("code"):
-            rep.errors.append(f"{m['name']}의 학교가 아직 설정되지 않았어요.")
-            continue
+            if not sch.get("name"):
+                rep.errors.append(f"{m['name']}의 학교 이름을 알려 주세요.")
+                continue
+            try:  # 전국 어느 학교든 이름으로 찾는다(같은 이름이 여러 곳이면 사는 지역으로 좁힘)
+                sch = {**sch, **regions.pick_school(neis.find_school(client, sch["name"]), sch["name"], fam.get("region"))}
+            except regions.RegionError as e:
+                rep.errors.append(f"{m['name']}: {e}")
+                continue
+            except DataUnavailable as e:
+                rep.fail(e, "학교 정보")
+                continue
         try:
             events = neis.schedule(client, sch["atpt"], sch["code"], date)
         except DataUnavailable as e:
@@ -170,6 +179,22 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
 # ---------------------------------------------------------------------------
 # 2. 공기·날씨 도구
 # ---------------------------------------------------------------------------
+def _stations(client: DataClient, reg: dict) -> list[str]:
+    """측정소 이름 후보. 테스트 가족처럼 정해져 있으면 그것만, 아니면 시군구청에서 가까운 순서로 3곳.
+
+    가장 가까운 측정소가 점검 중이라 값이 없으면 다음 측정소를 쓴다.
+    """
+    if reg.get("station"):
+        return [reg["station"]]
+    found: list[dict] = []
+    for addr in reg.get("air_addr") or []:
+        found += datagokr.air_stations(client, addr)
+    near = regions.nearest_stations(found, reg["lat"], reg["lon"])
+    if not near:
+        raise DataUnavailable("에어코리아 측정소", f"{reg.get('ctpv', '')} 측정소 목록이 비어 있어요")
+    return [n["station"] for n in near]
+
+
 def check_air_weather(as_of: str | None = None, family_id: int | None = None,
                       members: list[dict] | None = None, region: dict | None = None) -> dict:
     fam = families.resolve(family_id, members, region)
@@ -177,16 +202,20 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
     rep = Report(fam, client)
     reg = fam.get("region") or {}
     date, hour = client.as_of, _morning_hour(as_of)
-    if not reg.get("station"):
-        raise ValueError("사는 지역(구·군)을 알려 주세요.")
+    if not (reg.get("station") or reg.get("lat")):
+        raise ValueError("사는 지역(시·도와 시·군·구)을 알려 주세요. 예) 부산광역시 해운대구")
 
     try:
-        row = aw.pick_morning(datagokr.air_realtime(client, reg["station"]), date, hour)
-        g = aw.base_grade(row) if row else None
+        g, station = None, None
+        for station in _stations(client, reg):
+            row = aw.pick_morning(datagokr.air_realtime(client, station), date, hour)
+            g = aw.base_grade(row) if row else None
+            if g is not None:
+                break
         if g is None:
             rep.errors.append("이 시각 미세먼지 측정값이 없어요.")
         else:
-            src = f"에어코리아 {reg['station']} 측정소 {g['time']}"
+            src = f"에어코리아 {station} 측정소 {g['time']}"
             level, _, text = aw.air_advice(g["grade"], False)
             rep.add(level, "가족", "대기질",
                     f"{g['by']} {aw.GRADES[g['grade']]}(미세먼지 {g['pm10']:g}, 초미세먼지 {g['pm25']:g}㎍/㎥). {text}"
@@ -222,7 +251,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
         try:
             rows = datagokr.kma_warning_status(client)
             text = "\n".join(str(r.get("t6", "")) for r in rows)
-            for w in aw.parse_warnings(text, reg.get("warn_area", "")):
+            for w in aw.parse_warnings(text, reg.get("warn_area") or ""):
                 who = [m["name"] for m in fam["members"] if m.get("age", 30) >= 65 or m.get("age", 30) <= 12]
                 rep.add("위험", "가족", "기상특보", f"{w['name']} 발효 중. {w['advice']}", "기상청 기상특보",
                         affects=who)
@@ -454,8 +483,12 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         if reg.get("ctpv") and reg.get("sgg"):
             try:
                 # 나이(age) 조건은 넣지 않는다: 2026-12-01 실제 호출에서 강남구 노년 4건이 age=78 을 더하면 0건이 됨
-                local = welfare.rank([s for s in datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None)
-                                      if welfare.fits(s, m, fam)])
+                raw: list[dict] = []
+                for ctpv, sgg in reg.get("welfare_names") or [(reg["ctpv"], reg["sgg"])]:
+                    raw = datagokr.welfare_local(client, ctpv, sgg, life, target, None)
+                    if raw:  # 이름이 바뀐 지역은 옛 이름으로 한 번 더 찾는다
+                        break
+                local = welfare.rank([s for s in raw if welfare.fits(s, m, fam)])
                 # 새 지원은 목록의 최종수정일(lastModYmd)로 먼저 고르고, 상세조회는 보여 줄 것만 부른다
                 new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
                 others = [s for s in local if s not in new_ones]

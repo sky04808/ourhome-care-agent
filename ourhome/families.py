@@ -10,7 +10,7 @@ import copy
 import json
 from functools import lru_cache
 
-from . import config
+from . import config, regions
 
 
 @lru_cache(maxsize=1)
@@ -33,7 +33,12 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
     if members:
         fam["members"] = copy.deepcopy(members)
     if region:
-        fam["region"] = {**fam.get("region", {}), **region}
+        old = fam.get("region", {})
+        moved = any(region.get(k) and region.get(k) != old.get(k) for k in ("ctpv", "sgg", "address"))
+        # 다른 동네를 말하면 테스트 가족의 측정소·격자 값을 버리고 새로 찾는다
+        fam["region"] = dict(region) if moved else {**old, **region}
+    if fam.get("region"):
+        fam["region"] = regions.complete(fam["region"])
     if household is not None:
         fam["household"] = list(household)
     if not fam.get("members"):

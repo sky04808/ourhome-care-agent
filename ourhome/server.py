@@ -22,7 +22,7 @@ INSTRUCTIONS = (
 server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructions=INSTRUCTIONS, version="0.1.0")
 
 MEMBERS_DOC = (
-    "members: 구성원 목록(선택). 각 항목 예: {name:'아들', age:9, school:{atpt:'B10', code:'7010000'}, "
+    "members: 구성원 목록(선택). 각 항목 예: {name:'아들', age:9, school:{name:'해운대초등학교'}, "
     "allergies:['땅콩'], conditions:['천식'], medicines:[{name:'울트라셋이알서방정', times:['아침','저녁']}], "
     "household:['장애인']}. 대화 중 프로필을 고쳤다면 고친 전체 목록을 넘긴다(테스트 가족 원본은 바뀌지 않음)."
 )
@@ -31,11 +31,12 @@ MEMBERS_DOC = (
 @server.tool(name="check_school_meal", title="급식 알레르기 확인")
 def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                       members: list[dict[str, Any]] | None = None, member_name: str | None = None,
-                      pasted_menu: str | None = None) -> dict:
+                      pasted_menu: str | None = None, region: dict[str, Any] | None = None) -> dict:
     """학교 급식(NEIS) 알레르기 번호를 아이 알레르기와 대조하고 학사일정·공휴일을 확인한다.
     유치원·어린이집은 pasted_menu(보호자가 붙여넣은 식단 글)를 재료 사전과 대조한다.
-    as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때."""
-    return tools.check_school_meal(as_of, family_id, members, member_name, pasted_menu)
+    as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때.
+    학교는 이름만 넘기면 전국 NEIS 학교 목록에서 찾는다. 같은 이름이 여러 곳이면 region 으로 좁힌다."""
+    return tools.check_school_meal(as_of, family_id, members, member_name, pasted_menu, region)
 
 
 @server.tool(name="check_air_weather", title="질환별 공기·날씨 안내")
@@ -44,7 +45,8 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
                       region: dict[str, Any] | None = None) -> dict:
     """에어코리아 측정값, 기상청 단기예보·특보로 마스크·옷차림·우산·특보 안내를 만든다.
     천식·아토피 등이 있는 구성원은 한 단계 엄격한 기준을 적용한다.
-    region 예: {ctpv:'서울특별시', sgg:'강남구', station:'강남구', nx:61, ny:126, warn_area:'서울'}."""
+    region: 전국 어디든 {ctpv:'부산광역시', sgg:'해운대구'} 또는 {address:'부산 해운대구'}만 넘기면
+    격자·측정소·특보 구역은 서버가 공식 표로 찾는다."""
     return tools.check_air_weather(as_of, family_id, members, region)
 
 
@@ -64,7 +66,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
                         region: dict[str, Any] | None = None, member_name: str | None = None) -> dict:
     """구성원마다 나이·가구상황·지역 조건에 맞는 중앙부처·지자체 복지서비스 후보를 찾는다.
     지자체 서비스의 최종수정일이 기준일 7일 안이면 new=true(새 지원)로 표시한다.
-    소득 등 세부 선정기준은 판정하지 않는다."""
+    소득 등 세부 선정기준은 판정하지 않는다. region: {ctpv:'경기도', sgg:'수원시'}처럼 시도·시군구 이름."""
     return tools.find_family_support(as_of, family_id, members, region, member_name)
 
 
