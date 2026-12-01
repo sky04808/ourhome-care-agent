@@ -3,6 +3,8 @@
 - 저장(기준일 아침): python -m scripts.scenarios capture
 - 확인(저장 뒤, 제출 전): python -m scripts.scenarios check
   → 저장본만으로 모든 호출이 끝나는지, 같은 결과가 두 번 나오는지 본다.
+- 미리 보기(사람이 읽기 쉬운 줄): python -m scripts.scenarios brief --date 2026-12-01
+  → 저장본이 없는 날짜는 실시간으로 불러, 실제 데이터로 판정이 어떻게 나오는지 본다.
 """
 from __future__ import annotations
 
@@ -17,20 +19,20 @@ BASE = config.JUDGING_BASE_DATE
 EXTRA_DATES = ["2026-12-25", "2027-03-02"]  # 시나리오 6(성탄절, 식단 미등록)
 
 
-def calls() -> list[tuple[str, callable, dict]]:
+def calls(base: str = BASE) -> list[tuple[str, callable, dict]]:
     out = []
     for fid in (1, 2, 3, 4):
         out += [
-            (f"가족{fid} 급식", tools.check_school_meal, {"as_of": BASE, "family_id": fid}),
-            (f"가족{fid} 공기·날씨", tools.check_air_weather, {"as_of": BASE, "family_id": fid}),
-            (f"가족{fid} 약 시간표", tools.check_medicine, {"as_of": BASE, "family_id": fid}),
-            (f"가족{fid} 지원", tools.find_family_support, {"as_of": BASE, "family_id": fid}),
+            (f"가족{fid} 급식", tools.check_school_meal, {"as_of": base, "family_id": fid}),
+            (f"가족{fid} 공기·날씨", tools.check_air_weather, {"as_of": base, "family_id": fid}),
+            (f"가족{fid} 약 시간표", tools.check_medicine, {"as_of": base, "family_id": fid}),
+            (f"가족{fid} 지원", tools.find_family_support, {"as_of": base, "family_id": fid}),
         ]
     out += [
         ("시나리오2 판콜에이", tools.check_medicine,
-         {"as_of": BASE, "family_id": 3, "member_name": "할머니", "otc_name": "판콜에이"}),
+         {"as_of": base, "family_id": 3, "member_name": "할머니", "otc_name": "판콜에이"}),
         ("시나리오6 없는약정", tools.check_medicine,
-         {"as_of": BASE, "family_id": 3, "member_name": "할머니",
+         {"as_of": base, "family_id": 3, "member_name": "할머니",
           "members": _with_unknown_drug()}),
     ]
     for d in EXTRA_DATES:
@@ -56,10 +58,10 @@ def _check_school_codes() -> list[str]:
     return missing
 
 
-def run(mode: str) -> int:
+def run(mode: str, base: str = BASE) -> int:
     tools.CLIENT_FACTORY = lambda d: DataClient(d, mode=mode)
     problems = 0
-    for name, fn, kwargs in calls():
+    for name, fn, kwargs in calls(base):
         res = fn(**kwargs)
         flag = "OK " if not res["errors"] else "ERR"
         problems += bool(res["errors"])
@@ -69,11 +71,29 @@ def run(mode: str) -> int:
     return problems
 
 
+MARK = {"위험": "⚠️", "할 일": "✅", "참고": "ℹ️"}
+
+
+def brief_lines(name: str, res: dict) -> list[str]:
+    """도구 결과를 사람이 읽기 쉬운 줄로(판정은 그대로, 문장만 줄임)."""
+    out = [f"\n=== {name} · {res['data_basis']} ==="]
+    for i in res["items"]:
+        new = "[새 지원] " if i.get("new") and "[새 지원]" not in i["text"] else ""
+        out.append(f"{MARK.get(i['level'], '·')} {i['who']} · {i['topic']}: {new}{i['text']} ({i['source']})")
+    for e in res["errors"]:
+        out.append(f"❗ {e}")
+    if not res["items"] and not res["errors"]:
+        out.append("(항목 없음)")
+    return out
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["capture", "check", "show"])
+    p.add_argument("action", choices=["capture", "check", "show", "brief"])
     p.add_argument("--force", action="store_true", help="기준일이 오늘이 아니어도 저장(연습용)")
+    p.add_argument("--date", default=BASE, help="check·show·brief 기준일(기본 2026-12-08). 저장본이 없으면 실시간")
     a = p.parse_args()
+    base = config.parse_date(a.date)
 
     if a.action == "capture":
         missing = _check_school_codes()
@@ -86,19 +106,24 @@ def main() -> None:
         sys.exit(1 if run("record") else 0)
 
     if a.action == "check":
-        first = run("auto")
+        first = run("auto", base)
         # 두 번 실행해 결과가 같은지 확인
         tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
         same = all(json.dumps(fn(**kw), ensure_ascii=False) == json.dumps(fn(**kw), ensure_ascii=False)
-                   for _, fn, kw in calls())
+                   for _, fn, kw in calls(base))
         print("재실행 결과 동일" if same else "재실행 결과가 달라요!")
         sys.exit(1 if first or not same else 0)
 
     if a.action == "show":
         tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
-        for name, fn, kw in calls():
+        for name, fn, kw in calls(base):
             print(f"\n=== {name} ===")
             print(json.dumps(fn(**kw), ensure_ascii=False, indent=1))
+
+    if a.action == "brief":
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
+        for name, fn, kw in calls(base):
+            print("\n".join(brief_lines(name, fn(**kw))))
 
 
 if __name__ == "__main__":

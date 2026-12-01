@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from ..korean import josa
+
 # 허가정보·DUR 응답에서 성분이 들어 있을 수 있는 항목들(기관 버전에 따라 이름이 다름)
 INGREDIENT_FIELDS = ("MAIN_ITEM_INGR", "ITEM_INGR_NAME", "MAIN_INGR", "INGR_NAME", "INGR_KOR_NAME")
 SALT_SUFFIXES = ("염산염", "말레산염", "황산염", "나트륨", "칼륨", "수화물", "무수물", "베실산염", "칼슘")
@@ -68,11 +70,8 @@ KO_INGREDIENTS = {
 
 
 def topic_particle(word: str) -> str:
-    """'클로르페니라민은', '카페인은', '아스피린은' / '파모티딘은'처럼 받침에 맞는 은·는."""
-    last = word[-1:] if word else ""
-    if "가" <= last <= "힣":
-        return word + ("은" if (ord(last) - 0xAC00) % 28 else "는")
-    return word + "은(는)"
+    """'클로르페니라민은', '카페인은' / '코데인은'처럼 받침에 맞는 은·는."""
+    return word + josa(word, "은/는")
 
 
 def display_name(ingredient: str) -> str:
