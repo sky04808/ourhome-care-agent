@@ -4,14 +4,14 @@ from __future__ import annotations
 import datetime as dt
 import os
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 SNAPSHOT_DIR = ROOT / "snapshots"
 CACHE_DIR = ROOT / "cache"
 
-KST = ZoneInfo("Asia/Seoul")
+# 한국은 서머타임이 없어 UTC+9 고정으로 충분하다. (윈도우는 시간대 DB가 없어 ZoneInfo 를 쓰지 않음)
+KST = dt.timezone(dt.timedelta(hours=9), "KST")
 
 # 심사용 기준일. 이날 오전 7시 공공데이터 응답을 snapshots/ 에 저장해 재생한다.
 JUDGING_BASE_DATE = "2026-12-08"
@@ -23,7 +23,7 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
     """의존성 없이 .env 를 읽는다. 이미 설정된 환경변수는 덮어쓰지 않는다."""
     if not path.exists():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():  # 메모장 BOM 허용
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
