@@ -521,6 +521,39 @@ class NationwideTests(Base):
         self.assertTrue(any("여러 곳" in e for e in r["errors"]))
 
 
+class LooseInputTests(Base):
+    """모델이 넘기는 값 모양이 조금 달라도 판정이 같고, 안내 문구가 그대로 전달되는지."""
+
+    def test_string_allergy_is_not_split_into_letters(self):
+        # '땅콩'을 목록 대신 글자로 넘겨도 '땅'·'콩'으로 쪼개 대두 등을 잘못 경고하지 않는다
+        as_text = [{"name": "아들", "age": 9, "school": dict(SCHOOL), "allergies": "땅콩"}]
+        as_list = [{"name": "아들", "age": 9, "school": dict(SCHOOL), "allergies": ["땅콩"]}]
+        a = tools.check_school_meal("2026-12-08", members=as_text)
+        b = tools.check_school_meal("2026-12-08", members=as_list)
+        self.assertEqual(a["items"], b["items"])
+        self.assertEqual([i["allergens"] for i in a["items"] if i["level"] == "위험"], [["땅콩(4번)"]])
+
+    def test_loose_shapes(self):
+        fam = families.resolve(members=["엄마", {"age": "9세", "conditions": "천식, 아토피", "school": "해운대초등학교",
+                                                 "medicines": "타이레놀"}], household="장애인")
+        kid = fam["members"][1]
+        self.assertEqual(fam["members"][0], {"name": "엄마"})
+        self.assertEqual((kid["name"], kid["age"], kid["conditions"]), ("구성원2", 9, ["천식", "아토피"]))
+        self.assertEqual(kid["school"], {"name": "해운대초등학교"})
+        self.assertEqual(kid["medicines"], [{"name": "타이레놀", "times": []}])
+        self.assertEqual(fam["household"], ["장애인"])
+        with self.assertRaisesRegex(ValueError, "숫자로"):
+            families.resolve(members=[{"name": "아이", "age": "열살"}])
+        with self.assertRaisesRegex(ValueError, "연-월-일"):
+            tools.check_school_meal("2026-13-45", 3)
+
+    def test_server_passes_guidance_to_model(self):
+        from mcp.server.mcpserver.exceptions import ToolError
+        from ourhome import server
+        with self.assertRaisesRegex(ToolError, "어느 시·도"):
+            server._run(tools.check_air_weather, "2026-12-08", 1, None, {"sgg": "중구"})
+
+
 class ServerTests(unittest.TestCase):
     def test_port_prefers_platform_port(self):
         import os

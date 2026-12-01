@@ -14,6 +14,7 @@ import re
 from functools import lru_cache
 
 from . import config
+from .korean import josa
 
 # 사용자가 줄여 말하거나 예전 이름으로 말해도 알아듣도록(첫 값이 공식 이름)
 CTPV_ALIASES: dict[str, list[str]] = {
@@ -126,7 +127,7 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
         ctpv, sgg = split_address(ctpv)
     full = official_ctpv(ctpv)
     if ctpv and not full:
-        raise RegionError(f"'{ctpv}'이라는 시·도를 찾지 못했어요. 예) 부산광역시 해운대구")
+        raise RegionError(f"'{ctpv}'{josa(ctpv, '이라는/라는')} 시·도를 찾지 못했어요. 예) 부산광역시 해운대구")
     want = _squash(sgg)
     rows = [r for r in table() if not full or r["ctpv"] == full]
     if not want:
@@ -138,10 +139,10 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
         or [r for r in rows if city_of(r["sgg"]).startswith(want) or r["sgg"].startswith(want.rstrip("시군구"))]
     if not hits:
         where = f"{full} " if full else ""
-        raise RegionError(f"'{where}{sgg}'을 찾지 못했어요. 시·군·구 이름을 한 번 더 확인해 주세요.")
+        raise RegionError(f"'{where}{sgg}'{josa(sgg, '을/를')} 찾지 못했어요. 시·군·구 이름을 한 번 더 확인해 주세요.")
     places = {r["ctpv"] for r in hits}
     if len(places) > 1:
-        raise RegionError(f"'{sgg}'은 {', '.join(sorted(places))}에 모두 있어요. 어느 시·도인지 알려 주세요.")
+        raise RegionError(f"'{sgg}'{josa(sgg, '은/는')} {', '.join(sorted(places))}에 모두 있어요. 어느 시·도인지 알려 주세요.")
     # '수원시'처럼 일반구가 여러 개인 시는 첫 구의 좌표를 쓴다(날씨 격자 차이는 거의 없다)
     return hits[0]
 
@@ -258,9 +259,9 @@ def pick_school(rows: list[dict], name: str, region: dict | None) -> dict:
         near = [r for r in near if sgg and sgg in _squash(r.get("ORG_RDNMA"))] or near
         exact = near or exact
     if not exact:
-        raise RegionError(f"'{name}'을 NEIS 학교 목록에서 찾지 못했어요. 학교 이름을 정확히 알려 주세요.")
+        raise RegionError(f"'{name}'{josa(name, '을/를')} NEIS 학교 목록에서 찾지 못했어요. 학교 이름을 정확히 알려 주세요.")
     if len(exact) > 1:
         where = ", ".join(sorted({f"{r.get('LCTN_SC_NM', '')} {r.get('SCHUL_NM', '')}" for r in exact})[:5])
-        raise RegionError(f"'{name}'이 여러 곳 있어요({where}). 사는 지역을 함께 알려 주세요.")
+        raise RegionError(f"'{name}'{josa(name, '이/가')} 여러 곳 있어요({where}). 사는 지역을 함께 알려 주세요.")
     r = exact[0]
     return {"atpt": r["ATPT_OFCDC_SC_CODE"], "code": r["SD_SCHUL_CODE"], "name": r["SCHUL_NM"]}

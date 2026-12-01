@@ -59,9 +59,13 @@ def parse_date(value: str | None) -> str:
     if not value:
         return today_kst()
     digits = "".join(ch for ch in value if ch.isdigit())
+    hint = f"날짜를 알 수 없어요: {value}. 2026-12-08 처럼 연-월-일로 알려 주세요."
     if len(digits) != 8:
-        raise ValueError(f"날짜 형식을 알 수 없어요: {value}")
-    d = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+        raise ValueError(hint)
+    try:
+        d = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+    except ValueError as e:  # 13월, 45일 같은 없는 날짜
+        raise ValueError(hint) from e
     return d.isoformat()
 
 
