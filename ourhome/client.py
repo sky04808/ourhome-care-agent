@@ -1,0 +1,107 @@
+"""공공데이터 호출 층.
+
+- 기준일 저장본(snapshots/<날짜>/)이 있으면 그 원본 응답을 그대로 재생한다.
+  → 심사위원이 언제 실행해도 같은 판정이 나온다.
+- 저장본이 없으면 실시간으로 부르고, 같은 날 같은 요청은 cache/<날짜>/ 에 저장해 다시 쓴다.
+- record 모드에서는 실시간 응답을 snapshots/<날짜>/ 에 저장한다(기준일 아침에 실행).
+
+판정 로직은 이 층이 돌려주는 '원본 텍스트'만 보므로, 재생과 실시간의 처리 과정이 같다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+from typing import Callable
+
+import requests
+
+from . import config
+
+SECRET_PARAMS = {"serviceKey", "KEY"}
+
+
+class DataUnavailable(Exception):
+    """기관 API가 응답하지 않거나 저장본에 해당 응답이 없을 때."""
+
+    def __init__(self, source: str, reason: str):
+        super().__init__(f"{source}: {reason}")
+        self.source = source
+        self.reason = reason
+
+
+def request_key(url: str, params: dict) -> str:
+    """키 값은 빼고 주소와 조건만으로 요청을 구분한다(저장본에 키가 들어가지 않게)."""
+    clean = {k: str(v) for k, v in params.items() if k not in SECRET_PARAMS}
+    raw = url + "?" + json.dumps(clean, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+
+
+Fetcher = Callable[[str, dict], str]
+
+
+def _http_get(url: str, params: dict) -> str:
+    last_err: Exception | None = None
+    for attempt in range(2):
+        try:
+            r = requests.get(url, params=params, timeout=8)
+            r.raise_for_status()
+            r.encoding = r.encoding or "utf-8"
+            return r.text
+        except requests.RequestException as e:  # 한 번만 다시 시도
+            last_err = e
+            time.sleep(0.5 * (attempt + 1))
+    raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({type(last_err).__name__})")
+
+
+class DataClient:
+    def __init__(self, as_of: str, mode: str | None = None, fetcher: Fetcher | None = None,
+                 snapshot_root: Path | None = None, cache_root: Path | None = None):
+        self.as_of = as_of
+        self.mode = (mode or config.snapshot_mode()).lower()
+        self.fetcher = fetcher or _http_get
+        self.snapshot_dir = (snapshot_root or config.SNAPSHOT_DIR) / as_of
+        self.cache_dir = (cache_root or config.CACHE_DIR) / config.today_kst()
+        self._memo: dict[str, str] = {}
+
+    @property
+    def replaying(self) -> bool:
+        return self.mode == "auto" and self.snapshot_dir.is_dir()
+
+    def source_note(self) -> str:
+        if self.replaying:
+            return f"{self.as_of} 오전 {config.MORNING_HOUR}시 공공데이터 기준(저장본)"
+        return f"{self.as_of} 실시간 공공데이터 기준"
+
+    def get(self, source: str, url: str, params: dict) -> str:
+        key = f"{source}/{request_key(url, params)}"
+        if key in self._memo:
+            return self._memo[key]
+        text = self._get_uncached(source, key, url, params)
+        self._memo[key] = text
+        return text
+
+    def _get_uncached(self, source: str, key: str, url: str, params: dict) -> str:
+        snap = self.snapshot_dir / f"{key}.json"
+        if self.replaying:
+            if snap.exists():
+                return json.loads(snap.read_text(encoding="utf-8"))["body"]
+            raise DataUnavailable(source, "기준일 저장본에 이 조회가 없어요")
+
+        cached = self.cache_dir / f"{key}.json"
+        if self.mode != "record" and cached.exists():
+            return json.loads(cached.read_text(encoding="utf-8"))["body"]
+
+        body = self.fetcher(url, params)
+        record = {
+            "source": source,
+            "url": url,
+            "params": {k: v for k, v in params.items() if k not in SECRET_PARAMS},
+            "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "body": body,
+        }
+        target = snap if self.mode == "record" else cached
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        return body

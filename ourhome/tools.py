@@ -1,0 +1,413 @@
+"""우리집 돌봄 MCP 도구 4개의 본체.
+
+모든 판정은 여기서 공공데이터와 규칙으로 끝낸다. 에이전트(LLM)는 결과를 문장으로만 옮긴다.
+각 도구는 같은 모양의 결과를 돌려준다:
+  {family, as_of, data_basis, items:[{level, who, topic, text, source}], errors:[...]}
+level 은 '위험' → '할 일' → '참고' 순서로 보여 준다.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from . import config, families
+from .client import DataClient, DataUnavailable
+from .rules import air_weather as aw
+from .rules import allergy, medicine, welfare
+from .sources import datagokr, neis
+
+LEVEL_ORDER = {"위험": 0, "할 일": 1, "참고": 2}
+
+
+class Report:
+    def __init__(self, fam: dict, client: DataClient):
+        self.fam, self.client = fam, client
+        self.items: list[dict] = []
+        self.errors: list[str] = []
+        self.extra: dict[str, Any] = {}
+        self._order = {m.get("name"): i for i, m in enumerate(fam.get("members", []))}
+
+    def add(self, level: str, who: str, topic: str, text: str, source: str, **more):
+        self.items.append({"level": level, "who": who, "topic": topic, "text": text, "source": source, **more})
+
+    def fail(self, err: Exception, what: str):
+        if isinstance(err, DataUnavailable):
+            self.errors.append(f"지금 {what} 정보를 가져올 수 없어요({err.reason}). 이 항목만 빼고 안내합니다.")
+        else:
+            self.errors.append(f"{what}: {err}")
+
+    def done(self) -> dict:
+        items = sorted(self.items, key=lambda i: (LEVEL_ORDER.get(i["level"], 9),
+                                                   0 if i.get("new") else 1,
+                                                   self._order.get(i["who"], 99), i["topic"]))
+        return {"family": self.fam.get("name"), "as_of": self.client.as_of,
+                "data_basis": self.client.source_note(), "items": items,
+                "errors": self.errors, **self.extra}
+
+
+def _default_client(date_iso: str) -> DataClient:
+    return DataClient(date_iso)
+
+
+# 테스트에서 가짜 응답을 넣을 수 있게 바꿀 수 있는 생성 함수
+CLIENT_FACTORY = _default_client
+
+
+def _client(as_of: str | None) -> DataClient:
+    return CLIENT_FACTORY(config.parse_date(as_of))
+
+
+def _morning_hour(as_of: str | None) -> int:
+    if as_of:
+        return config.MORNING_HOUR
+    return max(dt.datetime.now(config.KST).hour, 1)
+
+
+# ---------------------------------------------------------------------------
+# 1. 급식 알레르기 도구
+# ---------------------------------------------------------------------------
+def _holiday_name(client: DataClient, date_iso: str) -> str | None:
+    d = dt.date.fromisoformat(date_iso)
+    if d.weekday() >= 5:
+        return "주말"
+    rows = datagokr.holidays(client, d.year, d.month)
+    for r in rows:
+        if str(r.get("locdate")) == config.ymd(date_iso) and r.get("isHoliday") == "Y":
+            return f"{r.get('dateName', '공휴일')} 공휴일"
+    return None
+
+
+def check_school_meal(as_of: str | None = None, family_id: int | None = None,
+                      members: list[dict] | None = None, member_name: str | None = None,
+                      pasted_menu: str | None = None) -> dict:
+    fam = families.resolve(family_id, members)
+    client = _client(as_of)
+    rep = Report(fam, client)
+    date = client.as_of
+    targets = families.find_member(fam, member_name)
+
+    if pasted_menu:
+        for m in targets:
+            if not m.get("allergies"):
+                continue
+            hits, clear = allergy.pasted_menu_hits(pasted_menu, m["allergies"])
+            for h in hits:
+                names = "·".join(h["allergens"])
+                rep.add("위험", m["name"], "식단(붙여넣기)",
+                        f"‘{h['dish']}’에 {names}이(가) 들어갈 수 있어요. 선생님께 재료를 확인해 주세요.",
+                        "식단표 + 식약처 알레르기 표시 대상 재료 사전", allergens=h["allergens"])
+            if clear:
+                rep.add("참고", m["name"], "식단(붙여넣기)",
+                        f"{', '.join(clear)}: {', '.join(m['allergies'])} 해당 없음.",
+                        "식단표 + 식약처 알레르기 표시 대상 재료 사전")
+        return rep.done()
+
+    school_kids = [m for m in targets if m.get("school")]
+    if not school_kids:
+        rep.extra["note"] = "학교나 어린이집에 다니는 구성원이 없어요."
+        return rep.done()
+
+    try:
+        off = _holiday_name(client, date)
+    except DataUnavailable as e:
+        off = None
+        rep.fail(e, "공휴일")
+
+    for m in school_kids:
+        sch = m["school"]
+        if sch.get("type") == "daycare":
+            rep.add("참고", m["name"], "급식",
+                    "어린이집·유치원 식단은 공개된 급식 API가 없어요. 받은 식단표를 붙여넣어 주시면 알레르기 재료를 확인할게요.",
+                    "안내")
+            continue
+        if off:
+            rep.add("참고", m["name"], "급식", f"{off}이라 급식이 없어요.", "한국천문연구원 특일 정보")
+            continue
+        if not sch.get("code"):
+            rep.errors.append(f"{m['name']}의 학교가 아직 설정되지 않았어요.")
+            continue
+        try:
+            events = neis.schedule(client, sch["atpt"], sch["code"], date)
+        except DataUnavailable as e:
+            events = []
+            rep.fail(e, "학사일정")
+        closed = [e for e in events if e.get("SBTR_DD_SC_NM") == "휴업일" or "방학" in (e.get("EVENT_NM") or "")]
+        for e in events:
+            name = (e.get("EVENT_NM") or "").strip()
+            if name and name != "해당없음":
+                rep.add("참고", m["name"], "학사일정", f"오늘 학교 일정: {name}", "NEIS 학사일정")
+        if closed:
+            rep.add("참고", m["name"], "급식", f"오늘은 {closed[0].get('EVENT_NM', '휴업일')}이라 급식이 없어요.", "NEIS 학사일정")
+            continue
+        try:
+            meal = neis.lunch(client, sch["atpt"], sch["code"], date)
+        except DataUnavailable as e:
+            rep.fail(e, "급식")
+            continue
+        if meal is None:
+            rep.add("참고", m["name"], "급식", "학교가 아직 이날 식단을 올리지 않았어요.", "NEIS 급식식단정보")
+            continue
+        dishes = allergy.parse_neis_dishes(meal.get("DDISH_NM", ""))
+        rep.add("참고", m["name"], "급식", "오늘 급식: " + ", ".join(d["name"] for d in dishes),
+                "NEIS 급식식단정보", dishes=dishes)
+        if m.get("allergies"):
+            hits = allergy.school_meal_hits(dishes, m["allergies"])
+            for h in hits:
+                rep.add("위험", m["name"], "급식 알레르기",
+                        f"오늘 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}이(가) 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
+                        "NEIS 급식식단정보(알레르기 번호)", allergens=h["allergens"])
+            if not hits:
+                rep.add("참고", m["name"], "급식 알레르기",
+                        f"오늘 급식에는 {', '.join(m['allergies'])} 표시 메뉴가 없어요.", "NEIS 급식식단정보(알레르기 번호)")
+    return rep.done()
+
+
+# ---------------------------------------------------------------------------
+# 2. 공기·날씨 도구
+# ---------------------------------------------------------------------------
+def check_air_weather(as_of: str | None = None, family_id: int | None = None,
+                      members: list[dict] | None = None, region: dict | None = None) -> dict:
+    fam = families.resolve(family_id, members, region)
+    client = _client(as_of)
+    rep = Report(fam, client)
+    reg = fam.get("region") or {}
+    date, hour = client.as_of, _morning_hour(as_of)
+    if not reg.get("station"):
+        raise ValueError("사는 지역(구·군)을 알려 주세요.")
+
+    try:
+        row = aw.pick_morning(datagokr.air_realtime(client, reg["station"]), date, hour)
+        g = aw.base_grade(row) if row else None
+        if g is None:
+            rep.errors.append("이 시각 미세먼지 측정값이 없어요.")
+        else:
+            src = f"에어코리아 {reg['station']} 측정소 {g['time']}"
+            level, _, text = aw.air_advice(g["grade"], False)
+            rep.add(level, "가족", "대기질",
+                    f"{g['by']} {aw.GRADES[g['grade']]}(미세먼지 {g['pm10']:g}, 초미세먼지 {g['pm25']:g}㎍/㎥). {text}"
+                    if g["pm10"] is not None and g["pm25"] is not None else f"{g['by']} {aw.GRADES[g['grade']]}. {text}",
+                    src, grade=aw.GRADES[g["grade"]])
+            for m in fam["members"]:
+                if aw.is_sensitive(m):
+                    lv, eg, t = aw.air_advice(g["grade"], True)
+                    cond = "·".join(c for c in m.get("conditions", []) if c in aw.SENSITIVE)
+                    rep.add(lv, m["name"], "대기질(질환 기준)",
+                            f"{cond}가 있어 한 단계 엄격하게 봤어요({aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
+                            src + " + 질환별 기준", grade=aw.GRADES[eg])
+    except DataUnavailable as e:
+        rep.fail(e, "미세먼지")
+
+    try:
+        s = aw.forecast_summary(datagokr.kma_forecast(client, date, reg["nx"], reg["ny"]), date, hour)
+        if s:
+            temp = s["tmp_morning"] if s["tmp_morning"] is not None else s["tmn"]
+            wear = aw.clothing(temp)
+            span = f"아침 {temp:g}도" if temp is not None else ""
+            if s["tmn"] is not None and s["tmx"] is not None:
+                span += f", 최저 {s['tmn']:g}도·최고 {s['tmx']:g}도"
+            if wear:
+                rep.add("참고", "가족", "옷차림", f"{span}. {wear}".strip(". "), "기상청 단기예보")
+            rain = aw.rain_advice(s)
+            if rain:
+                rep.add("할 일", "가족", "비·눈", rain, "기상청 단기예보")
+    except DataUnavailable as e:
+        rep.fail(e, "날씨 예보")
+
+    if client.replaying or date == config.today_kst():
+        try:
+            rows = datagokr.kma_warning_status(client)
+            text = "\n".join(str(r.get("t6", "")) for r in rows)
+            for w in aw.parse_warnings(text, reg.get("warn_area", "")):
+                who = [m["name"] for m in fam["members"] if m.get("age", 30) >= 65 or m.get("age", 30) <= 12]
+                rep.add("위험", "가족", "기상특보", f"{w['name']} 발효 중. {w['advice']}", "기상청 기상특보",
+                        affects=who)
+        except DataUnavailable as e:
+            rep.fail(e, "기상특보")
+    return rep.done()
+
+
+# ---------------------------------------------------------------------------
+# 3. 일반약 병용 확인 도구
+# ---------------------------------------------------------------------------
+def _permit(client: DataClient, name: str) -> dict | None:
+    return medicine.best_match(datagokr.drug_permit(client, name), name, "ITEM_NAME")
+
+
+def check_medicine(otc_name: str | None = None, member_name: str | None = None,
+                   family_id: int | None = None, members: list[dict] | None = None,
+                   as_of: str | None = None) -> dict:
+    fam = families.resolve(family_id, members)
+    client = _client(as_of)
+    rep = Report(fam, client)
+    people = [m for m in families.find_member(fam, member_name) if m.get("medicines") or member_name]
+
+    # 복용 중인 약 확인(이름이 실제 허가 품목인지)과 오늘 시간표
+    rx_info: dict[str, dict] = {}
+    for m in people:
+        schedule: dict[str, list[str]] = {}
+        for med in m.get("medicines", []):
+            failed = False
+            try:
+                hit = _permit(client, med["name"])
+            except DataUnavailable as e:
+                rep.fail(e, "의약품 허가정보")
+                hit, failed = None, True
+            if hit is None and not failed:
+                rep.add("위험", m["name"], "복용 약 확인",
+                        f"‘{med['name']}’은(는) 찾을 수 없는 약이에요. 약 봉투에 적힌 이름을 다시 확인해 주세요.",
+                        "식약처 의약품 제품 허가정보")
+                continue
+            if hit:
+                rx_info[med["name"]] = {"row": hit, "ingredients": medicine.ingredients_of([hit])}
+            for t in med.get("times", []):
+                schedule.setdefault(t, []).append(med["name"])
+        if schedule and not otc_name:
+            order = ["아침", "점심", "저녁", "자기 전"]
+            text = " / ".join(f"{t}: {', '.join(schedule[t])}" for t in sorted(schedule, key=lambda x: order.index(x) if x in order else 9))
+            rep.add("할 일", m["name"], "오늘 드실 약", text, "가족 프로필(복용 시간)")
+
+    if not otc_name:
+        return rep.done()
+
+    who = people[0] if people else None
+    who_name = who["name"] if who else "가족"
+    try:
+        permit = _permit(client, otc_name)
+        easy = medicine.best_match(datagokr.easy_drug(client, otc_name), otc_name, "itemName")
+    except DataUnavailable as e:
+        rep.fail(e, "의약품")
+        return rep.done()
+    if permit is None and easy is None:
+        rep.add("위험", who_name, "사려는 약", f"‘{otc_name}’은(는) 찾을 수 없는 약이에요. 상자에 적힌 제품명을 다시 알려 주세요.",
+                "식약처 의약품 제품 허가정보·e약은요")
+        return rep.done()
+
+    otc_ing = medicine.ingredients_of([permit]) if permit else []
+    findings: list[str] = []
+
+    # (1) 같은 주성분 중복
+    for rx, info in rx_info.items():
+        common = medicine.overlapping(otc_ing, info["ingredients"])
+        if common:
+            msg = f"‘{otc_name}’과(와) 드시는 ‘{rx}’에 같은 성분({', '.join(common)})이 들어 있어요. 함께 드시면 같은 성분을 겹쳐 드시게 돼요."
+            rep.add("위험", who_name, "성분 중복", msg, "식약처 의약품 제품 허가정보(주성분)")
+            findings.append(msg)
+
+    # (2) DUR 병용금기 / 노인주의 / 연령금기 / 효능군 중복
+    try:
+        rx_ings = {medicine.base_name(i) for info in rx_info.values() for i in info["ingredients"]}
+        for r in datagokr.dur(client, "병용금기", otc_name):
+            mix_item = (r.get("MIXTURE_ITEM_NAME") or "").replace(" ", "")
+            mix_ing = medicine.base_name(r.get("MIXTURE_INGR_KOR_NAME") or "")
+            rx_hit = next((rx for rx in rx_info if rx.replace(" ", "") in mix_item or mix_item in rx.replace(" ", "")), None)
+            if rx_hit or (mix_ing and mix_ing in rx_ings):
+                msg = f"병용금기: {r.get('INGR_KOR_NAME', '')} + {r.get('MIXTURE_INGR_KOR_NAME', '')}. {medicine.short(r.get('PROHBT_CONTENT', ''))}"
+                rep.add("위험", who_name, "병용금기", msg, "식약처 DUR 병용금기")
+                findings.append(msg)
+        if who and who.get("age", 0) >= 65:
+            for r in datagokr.dur(client, "노인주의", otc_name)[:3]:
+                msg = f"노인주의 성분 {r.get('INGR_NAME') or r.get('INGR_KOR_NAME', '')}: {medicine.short(r.get('PROHBT_CONTENT', ''))}"
+                rep.add("할 일", who_name, "노인주의", msg, "식약처 DUR 노인주의")
+                findings.append(msg)
+        if who and who.get("age", 30) < 19:
+            for r in datagokr.dur(client, "특정연령대금기", otc_name)[:3]:
+                msg = f"연령금기: {medicine.short(r.get('PROHBT_CONTENT', ''))}"
+                rep.add("위험", who_name, "연령금기", msg, "식약처 DUR 특정연령대금기")
+                findings.append(msg)
+        otc_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", otc_name) if r.get("EFFECT_NAME")}
+        for rx in rx_info:
+            rx_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", rx) if r.get("EFFECT_NAME")}
+            for eff in sorted(otc_eff & rx_eff):
+                msg = f"‘{otc_name}’과(와) ‘{rx}’는 같은 효능군({eff})이에요."
+                rep.add("할 일", who_name, "효능군 중복", msg, "식약처 DUR 효능군중복")
+                findings.append(msg)
+    except DataUnavailable as e:
+        rep.fail(e, "DUR")
+
+    if not findings:
+        rep.add("참고", who_name, "병용 확인",
+                f"확인한 범위(성분 중복, DUR 병용금기·노인주의·연령금기·효능군 중복)에서 ‘{otc_name}’과 겹치는 주의 항목은 없었어요.",
+                "식약처 DUR·허가정보")
+    if easy:
+        rep.add("참고", who_name, "약 설명", f"효능: {medicine.short(easy.get('efcyQesitm', ''), 80)} 주의: {medicine.short(easy.get('atpnQesitm', ''), 100)}",
+                "식약처 e약은요")
+    rx_list = ", ".join(rx_info) or "없음"
+    rep.extra["pharmacist_memo"] = (
+        f"약사님께: {who_name}({who.get('age', '?') if who else '?'}세)이 복용 중인 처방약은 {rx_list}입니다. "
+        f"‘{otc_name}’을(를) 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
+        + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings else "공공데이터에서 찾은 주의 항목은 없었습니다.")
+    )
+    rep.extra["notice"] = "의료 판단이 아닌 주의 정보예요. 최종 결정은 약사·의사와 상의해 주세요."
+    return rep.done()
+
+
+# ---------------------------------------------------------------------------
+# 4. 가족 지원 찾기 도구
+# ---------------------------------------------------------------------------
+LOCAL_DETAIL_LIMIT = 40
+
+
+def find_family_support(as_of: str | None = None, family_id: int | None = None,
+                        members: list[dict] | None = None, region: dict | None = None,
+                        member_name: str | None = None) -> dict:
+    fam = families.resolve(family_id, members, region)
+    client = _client(as_of)
+    rep = Report(fam, client)
+    reg = fam.get("region") or {}
+    date = client.as_of
+    seen: set[str] = set()
+
+    for m in families.find_member(fam, member_name):
+        age = m.get("age")
+        if age is None:
+            continue
+        stage = welfare.life_stage(int(age))
+        life = welfare.LIFE_CODES[stage]
+        target = welfare.target_code(m, fam)
+
+        # 지자체: 우리 동네 서비스(새 지원 판정 포함)
+        if reg.get("ctpv") and reg.get("sgg"):
+            try:
+                local = welfare.rank(datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, int(age)))
+                picked, shown = [], 0
+                for s in local[:LOCAL_DETAIL_LIMIT]:
+                    det = datagokr.welfare_local_detail(client, s["servId"])
+                    if not welfare.in_period(det.get("enfcBgngYmd", ""), det.get("enfcEndYmd", ""), date):
+                        continue
+                    new = welfare.is_new(det.get("lastModYmd", ""), date)
+                    if new or shown < welfare.TOP_PER_MEMBER:
+                        picked.append((s, det, new))
+                        shown += 0 if new else 1
+                for s, det, new in picked:
+                    key = f"{m['name']}:{s['servId']}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    how = medicine.short(det.get("aplyMtdCn") or s.get("aplyMtdNm", ""), 80)
+                    rep.add("할 일" if new else "참고", m["name"], "지자체 지원",
+                            f"{'[새 지원] ' if new else ''}{s.get('servNm', '')}: {medicine.short(s.get('servDgst') or det.get('alwServCn', ''), 90)}"
+                            + (f" 신청: {how}" if how else ""),
+                            f"한국사회보장정보원 지자체복지서비스({s.get('ctpvNm', reg['ctpv'])} {s.get('sggNm', reg['sgg'])})",
+                            new=new, serv_id=s["servId"], last_modified=det.get("lastModYmd", ""),
+                            period=f"{det.get('enfcBgngYmd', '')}~{det.get('enfcEndYmd', '')}")
+            except DataUnavailable as e:
+                rep.fail(e, "지자체 복지서비스")
+
+        # 중앙부처: 전국 서비스
+        try:
+            central = welfare.rank(datagokr.welfare_central(client, life, target, int(age)))
+            for s in central[: welfare.TOP_PER_MEMBER]:
+                key = f"{m['name']}:{s['servId']}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                rep.add("참고", m["name"], "전국 지원",
+                        f"{s.get('servNm', '')}({s.get('jurMnofNm', '')}): {medicine.short(s.get('servDgst', ''), 90)}"
+                        + (" 온라인 신청 가능." if s.get("onapPsbltYn") == "Y" else ""),
+                        "한국사회보장정보원 중앙부처복지서비스", serv_id=s["servId"], link=s.get("servDtlLink", ""))
+        except DataUnavailable as e:
+            rep.fail(e, "중앙부처 복지서비스")
+
+    rep.extra["notice"] = ("나이·가구상황·지역 조건에 맞는 지원 후보예요. 소득 등 세부 선정기준은 판정하지 않으니 "
+                           "신청 전에 주민센터나 복지로에서 확인해 주세요.")
+    return rep.done()

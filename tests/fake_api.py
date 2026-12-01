@@ -1,0 +1,104 @@
+"""오프라인 테스트용 가짜 기관 응답. 실제 응답 모양을 흉내 낸 것이라, 실제 키로 한 번 더 확인해야 한다."""
+from __future__ import annotations
+
+import json
+
+
+def _neis(service, rows):
+    if not rows:
+        return json.dumps({"RESULT": {"CODE": "INFO-200", "MESSAGE": "해당하는 데이터가 없습니다."}}, ensure_ascii=False)
+    return json.dumps({service: [{"head": [{"list_total_count": len(rows)}, {"RESULT": {"CODE": "INFO-000"}}]},
+                                 {"row": rows}]}, ensure_ascii=False)
+
+
+def _dgk(items):
+    return json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."},
+                                    "body": {"items": items, "totalCount": len(items) if isinstance(items, list) else 1}}},
+                      ensure_ascii=False)
+
+
+def _dgk_flat(items):
+    """식약처 API처럼 header/body 가 최상위에 있는 모양."""
+    return json.dumps({"header": {"resultCode": "00"}, "body": {"items": items, "totalCount": len(items)}}, ensure_ascii=False)
+
+
+PERMIT = {
+    "판콜에이": "[M040702]아세트아미노펜|[M040424]클로르페니라민말레산염|[M040205]dl-메틸에페드린염산염",
+    "울트라셋이알서방정": "[M040702]아세트아미노펜|[M223230]트라마돌염산염",
+    "노바스크정5밀리그램": "[M040535]암로디핀베실산염",
+    "다이아벡스정500밀리그램": "[M040538]메트포르민염산염",
+    "리피토정10밀리그램": "[M223355]아토르바스타틴칼슘수화물",
+    "아스피린프로텍트정100밀리그램": "[M040416]아스피린",
+}
+
+
+def fake_fetch(url: str, params: dict) -> str:
+    p = params
+    if "mealServiceDietInfo" in url:
+        if p.get("MLSV_YMD") == "20261208":
+            return _neis("mealServiceDietInfo", [{
+                "MMEAL_SC_CODE": "2", "MMEAL_SC_NM": "중식", "MLSV_YMD": "20261208",
+                "DDISH_NM": "현미밥 <br/>쇠고기미역국 (5.6.16.)<br/>땅콩멸치볶음 (4.5.13.)<br/>배추김치 (9.)<br/>우유 (2.)"}])
+        return _neis("mealServiceDietInfo", [])
+    if "SchoolSchedule" in url:
+        return _neis("SchoolSchedule", [])
+    if "getRestDeInfo" in url:
+        if p.get("solMonth") == "12":
+            return _dgk({"item": {"dateKind": "01", "dateName": "기독탄신일", "isHoliday": "Y", "locdate": 20261225}})
+        return _dgk("")
+    if "getMsrstnAcctoRltmMesureDnsty" in url:
+        return _dgk([
+            {"dataTime": "2026-12-08 08:00", "pm10Value": "90", "pm25Value": "60"},
+            {"dataTime": "2026-12-08 07:00", "pm10Value": "45", "pm25Value": "22"},
+            {"dataTime": "2026-12-08 06:00", "pm10Value": "40", "pm25Value": "18"},
+        ])
+    if "getVilageFcst" in url:
+        items = []
+        for t, tmp in (("0600", "-3"), ("0700", "-2"), ("1200", "3")):
+            items.append({"fcstDate": "20261208", "fcstTime": t, "category": "TMP", "fcstValue": tmp})
+            items.append({"fcstDate": "20261208", "fcstTime": t, "category": "POP", "fcstValue": "20"})
+            items.append({"fcstDate": "20261208", "fcstTime": t, "category": "PTY", "fcstValue": "0"})
+        items.append({"fcstDate": "20261208", "fcstTime": "0600", "category": "TMN", "fcstValue": "-4.0"})
+        items.append({"fcstDate": "20261208", "fcstTime": "1500", "category": "TMX", "fcstValue": "4.0"})
+        return _dgk({"item": items})
+    if "getPwnStatus" in url:
+        return _dgk({"item": [{"t6": "o 한파주의보 : 서울, 경기도(가평, 양평)\no 건조주의보 : 강원도(강릉)"}]})
+    if "getDrugPrdtPrmsnInq" in url:
+        name = p.get("item_name", "")
+        rows = [{"ITEM_SEQ": str(i), "ITEM_NAME": k, "MAIN_ITEM_INGR": v} for i, (k, v) in enumerate(PERMIT.items())
+                if name.replace(" ", "") in k]
+        if name == "판콜에이":
+            rows.append({"ITEM_SEQ": "99", "ITEM_NAME": "판콜에이내복액", "MAIN_ITEM_INGR": PERMIT["판콜에이"]})
+        return _dgk_flat(rows)
+    if "getDrbEasyDrugList" in url:
+        if p.get("itemName") == "판콜에이":
+            return _dgk_flat([{"itemName": "판콜에이내복액", "efcyQesitm": "이 약은 감기의 제증상 완화에 사용합니다.",
+                               "atpnQesitm": "다른 해열진통제와 함께 복용하지 마십시오."}])
+        return _dgk_flat([])
+    if "getOdsnAtentInfoList03" in url and p.get("itemName") == "판콜에이":
+        return _dgk_flat([{"INGR_NAME": "클로르페니라민말레산염", "PROHBT_CONTENT": "노인에서 항콜린 작용으로 인한 부작용 주의"}])
+    if "DURPrdlstInfoService03" in url:
+        return _dgk_flat([])
+    if "NationalWelfarelistV001" in url:
+        life = p.get("lifeArray")
+        names = {"002": ("WLF00000024", "아동수당", "만 8세 미만 아동에게 매월 수당 지급"),
+                 "004": ("WLF00004661", "청년월세 지원", "무주택 청년의 월세 부담을 덜어 줍니다"),
+                 "005": ("WLF00000100", "국민내일배움카드", "직업훈련비 지원"),
+                 "006": ("WLF00000200", "기초연금", "만 65세 이상 어르신 연금")}
+        sid, nm, dg = names.get(life, ("WLF00009999", "기타 지원", "설명"))
+        return (f"<wantedList><resultCode>0</resultCode><servList><servId>{sid}</servId><servNm>{nm}</servNm>"
+                f"<jurMnofNm>보건복지부</jurMnofNm><servDgst>{dg}</servDgst><inqNum>100</inqNum>"
+                f"<onapPsbltYn>Y</onapPsbltYn></servList></wantedList>")
+    if "LcgvWelfarelist" in url:
+        return ("<wantedList><resultCode>0</resultCode>"
+                "<servList><servId>SGG001</servId><servNm>장애아동 돌봄 바우처</servNm><servDgst>돌봄 서비스 이용권</servDgst>"
+                "<ctpvNm>서울특별시</ctpvNm><sggNm>종로구</sggNm><inqNum>50</inqNum></servList>"
+                "<servList><servId>SGG002</servId><servNm>오래된 지원</servNm><servDgst>예전 사업</servDgst>"
+                "<inqNum>80</inqNum></servList></wantedList>")
+    if "LcgvWelfaredetailed" in url:
+        sid = p.get("servId")
+        mod = "20261205" if sid == "SGG001" else "20250101"
+        return (f"<wantedDtl><resultCode>0</resultCode><servId>{sid}</servId><lastModYmd>{mod}</lastModYmd>"
+                f"<enfcBgngYmd>20260101</enfcBgngYmd><enfcEndYmd>20261231</enfcEndYmd>"
+                f"<aplyMtdCn>주민센터 방문 신청</aplyMtdCn></wantedDtl>")
+    raise AssertionError(f"예상하지 못한 호출: {url} {params}")
