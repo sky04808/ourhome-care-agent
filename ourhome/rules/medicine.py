@@ -119,59 +119,129 @@ def _en_of() -> dict[str, str]:
 
 
 def _common_prefix(names: list[str]) -> str:
+    # '1. 포비딘…, 2. 포비딘…'처럼 번호로 시작하는 이름은 번호를 떼고 비교한다
+    names = [re.sub(r"^\s*\d+\.\s*", "", n) for n in names]
     first, last = min(names), max(names)
     i = 0
     while i < min(len(first), len(last)) and first[i] == last[i]:
         i += 1
-    return first[:i]
+    return re.sub(r"[(\-\s.,]+$", "", first[:i])
+
+
+def _english_lookup(name: str) -> tuple[str | None, list[str]]:
+    """(한 제품이면 그 이름, 여럿이면 공통 상표명 또는 None, 후보 제품들)."""
+    n = (name or "").strip()
+    if not n or _HANGUL.search(n) or not _LATIN.search(n):
+        return None, []
+    toks = _en_tokens(n)
+    index = _name_index()
+    en_of = _en_of()
+    for j in range(len(toks), 0, -1):
+        cands = index.get(tuple(toks[:j]))
+        if not cands:
+            continue
+        rest = toks[j:]
+        narrowed = [c for c in cands if all(r in "".join(_en_tokens(en_of.get(c, ""))) for r in rest)] or cands
+        exact = [c for c in narrowed if _en_tokens(en_of.get(c, "")) == toks]
+        uniq = sorted(set(exact or narrowed))
+        if len(uniq) == 1:
+            return uniq[0], uniq
+        prefix = _common_prefix(uniq)
+        # 공통 상표명이 없으면(예: 'Ibuprofen', 'New') 하나를 짐작하지 않고 후보를 보여 주며 되묻는다
+        return (prefix if len(_HANGUL.findall(prefix)) >= 2 else None), uniq
+    for key in ("".join(toks), toks[0] if toks else ""):
+        hit = EN_BRANDS.get(key) or KO_INGREDIENTS.get(key)
+        if hit:
+            return hit, []
+    return None, []
 
 
 def korean_name(name: str) -> str | None:
     """영어로 쓴 약 이름을 한글 검색어로. 'Tylenol Tablet 500mg' → '타이레놀정500밀리그람', 'Tylenol' → '타이레놀'.
 
     식약처 허가정보의 영어 제품명(ITEM_ENG_NAME) 표로 찾고, 표에 없으면 자주 쓰는 상표·성분 표를 쓴다.
-    한 제품으로 정해지지 않으면 공통된 앞부분(상표)만 돌려주고, 그것도 없으면 None(되묻기).
+    한 제품으로 정해지지 않으면 공통된 앞부분(상표)만 돌려주고, 그것도 없으면 None.
     """
-    n = (name or "").strip()
-    if not n or _HANGUL.search(n) or not _LATIN.search(n):
-        return None
-    toks = _en_tokens(n)
-    index = _name_index()
-    for j in range(len(toks), 0, -1):
-        cands = index.get(tuple(toks[:j]))
-        if not cands:
-            continue
-        rest = toks[j:]
-        en_of = _en_of()
-        narrowed = [c for c in cands if all(r in "".join(_en_tokens(en_of.get(c, ""))) for r in rest)] or cands
-        exact = [c for c in narrowed if _en_tokens(en_of.get(c, "")) == toks]
-        if len(exact) == 1 or len(set(narrowed)) == 1:
-            return (exact or narrowed)[0]
-        prefix = re.sub(r"[(\-\s]+$", "", _common_prefix(narrowed))
-        if len(prefix) >= 2:
-            return prefix
-        break
-    for key in ("".join(toks), toks[0] if toks else ""):
-        hit = EN_BRANDS.get(key) or KO_INGREDIENTS.get(key)
-        if hit:
-            return hit
-    return None
+    return _english_lookup(name)[0]
+
+
+def english_candidates(name: str, limit: int = 5) -> list[str]:
+    """영어 이름에 맞는 허가 제품이 여럿이라 하나로 못 정할 때 되물을 후보."""
+    return _english_lookup(name)[1][:limit]
+
+
+@lru_cache(maxsize=1)
+def _ko_names() -> dict[str, str]:
+    """띄어쓰기를 뺀 한글 제품명 → 제품명."""
+    return {re.sub(r"\s+", "", ko): ko for ko in _en_of()}
+
+
+@lru_cache(maxsize=1)
+def _en_exact() -> dict[tuple[str, ...], list[str]]:
+    out: dict[tuple[str, ...], list[str]] = {}
+    for ko, en in _en_of().items():
+        if en:
+            out.setdefault(tuple(_en_tokens(en)), []).append(ko)
+    return out
+
+
+def _exact_spans(n: str) -> list[str]:
+    """섞어 쓴 이름 안에 허가 제품명(한글) 또는 영어 제품명이 통째로 들어 있으면 그 제품. 표 안에서만 찾는다."""
+    toks = n.split()
+    ko_names, en_exact = _ko_names(), _en_exact()
+    hits: list[tuple[int, int, str]] = []
+    for i in range(len(toks)):
+        for j in range(len(toks), i, -1):
+            span = " ".join(toks[i:j])
+            ko = ko_names.get(re.sub(r"\s+", "", span))
+            if ko:
+                hits.append((0, -(j - i), ko))
+                break
+            en = en_exact.get(tuple(_en_tokens(re.sub(r"^[(\[]+|[)\]]+$", "", span))))
+            if en and len(set(en)) == 1 and _LATIN.search(span) and not _HANGUL.search(span):
+                hits.append((1, -(j - i), en[0]))
+                break
+    # 한글 제품명이 통째로 들어 있으면 그것이 먼저(영어 이름 일부가 다른 제품의 영어 이름과 같을 수 있다)
+    return [ko for _, _, ko in sorted(hits)]
+
+
+_EN_PAREN = re.compile(r"\(([^()]*[A-Za-z][^()]*)\)")
 
 
 def mixed_parts(name: str) -> list[str]:
-    """한글과 영어를 섞어 쓴 이름('타이레놀 ER', 'Tylenol(타이레놀)')에서 따로 찾아볼 검색어."""
+    """한글과 영어를 섞어 쓴 이름에서 한글 부분, 영어 부분을 따로 찾는다.
+    '가두에정5/20밀리그램 (Gadue Tab. 5/20mg)' → ['가두에정5/20밀리그램', (영어 부분으로 찾은 이름)]"""
     n = (name or "").strip()
     if not (_HANGUL.search(n) and _LATIN.search(n)):
         return []
-    out = []
-    ko = re.sub(r"\s+", "", re.sub(r"[()\[\]]", " ", re.sub(r"[A-Za-z][A-Za-z .\-]*", " ", n)))
-    if len(_HANGUL.findall(ko)) >= 2:
+    out: list[str] = _exact_spans(n)
+    # 1) 띄어쓰기로 나눠 한글이 든 낱말과 아닌 낱말로
+    ko_toks, en_toks = [], []
+    for t in n.split():
+        (ko_toks if _HANGUL.search(t) else en_toks).append(t)
+    ko = " ".join(ko_toks).strip()
+    en = re.sub(r"^[(\[]+|[)\]]+$", "", " ".join(en_toks)).strip()
+    if ko and en and _LATIN.search(en):
         out.append(ko)
-    en = " ".join(re.findall(r"[A-Za-z][A-Za-z0-9 .\-]*", n)).strip()
-    hit = korean_name(en) if en else None
-    if hit:
-        out.append(hit)
-    return out
+        hit = korean_name(en)
+        if hit:
+            out.append(hit)
+    # 2) '타이레놀(Tylenol)'처럼 붙여 쓴 경우: 영어가 든 괄호를 떼고, 괄호 속 영어로도
+    bare = _EN_PAREN.sub("", n).strip()
+    if bare != n and _HANGUL.search(bare):
+        out.append(bare)
+    for inner in _EN_PAREN.findall(n):
+        hit = korean_name(inner)
+        if hit:
+            out.append(hit)
+    # 3) 'Tylenol(타이레놀)'처럼 영어 이름 뒤 괄호에 한글: 괄호 속 한글, 괄호 밖 영어로 각각
+    outside = re.sub(r"\([^()]*\)", "", n).strip()
+    if outside and not _HANGUL.search(outside):
+        out += [x.strip() for x in re.findall(r"\(([^()]*[가-힣][^()]*)\)", n)]
+        hit = korean_name(outside)
+        if hit:
+            out.append(hit)
+    return list(dict.fromkeys(x for x in out if x and x != n))
 
 
 def topic_particle(word: str) -> str:
@@ -203,8 +273,10 @@ def normalize_drug_name(name: str) -> str:
 
 def search_variants(name: str) -> list[str]:
     """허가정보 검색어 후보: 그대로 → 밀리그램/밀리그람 바꾼 것 → 용량 앞 제품명(예: 노바스크정)."""
+    ko, cands = _english_lookup(name)
+    if ko is None and len(cands) > 1:  # 영어 이름에 맞는 제품이 여럿: 아무거나 짚지 않는다(도구가 후보로 되묻는다)
+        return []
     out = [name.strip()]
-    ko = korean_name(name)
     if ko:  # 영어 이름은 한글 제품명으로 먼저 찾는다
         out.insert(0, ko)
     out += mixed_parts(name)  # '타이레놀 ER'·'Tylenol(타이레놀)'처럼 섞어 쓴 이름

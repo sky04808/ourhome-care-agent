@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 import time
 
 from ourhome import config
@@ -62,6 +63,8 @@ def audit(items: list[list], limit: int | None = None) -> dict:
         elif got:
             counts[f"{kind}: 다른 약"] += 1
             problems[f"{kind}: 다른 약을 찾음"].append(f"{asked} → {got} (원래 {ko})")
+        elif medicine.english_candidates(asked):
+            counts[f"{kind}: 제품이 여럿이라 후보를 보여 주고 되물음(정상)"] += 1
         else:
             counts[f"{kind}: 못 찾음(되물음)"] += 1
             problems[f"{kind}: 못 찾음"].append(f"{asked} (원래 {ko})")
@@ -79,8 +82,9 @@ def audit(items: list[list], limit: int | None = None) -> dict:
         else:
             judge("영어", ko, en, got)
         brand_en = en.split()[0]
-        brand_ko = medicine.korean_name(brand_en)
-        judge("영어 상표만", ko, brand_en, resolve(search, brand_en), brand_ko)
+        if re.fullmatch(r"[A-Za-z][A-Za-z\-]{2,}", brand_en):  # '10%', '0.9%' 같은 숫자는 상표가 아니다
+            brand_ko = medicine.korean_name(brand_en)
+            judge("영어 상표만", ko, brand_en, resolve(search, brand_en), brand_ko)
         judge("섞어서 ko(en)", ko, f"{ko} ({en})", resolve(search, f"{ko} ({en})"))
         judge("섞어서 en ko", ko, f"{en} {ko}", resolve(search, f"{en} {ko}"))
         if i % 5000 == 0:

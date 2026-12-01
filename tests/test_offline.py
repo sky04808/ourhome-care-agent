@@ -865,7 +865,7 @@ class ToolCheckFindingsTests(Base):
         self.assertTrue(any("한글 제품명" in i["text"] for i in out["items"]))
 
     def test_english_drug_name(self):
-        out = tools.check_medicine(otc_name="Pancold A", members=[{"name": "엄마", "age": 40}])
+        out = tools.check_medicine(otc_name="Qwertyx Zzz", members=[{"name": "엄마", "age": 40}])
         self.assertTrue(any("한글 제품명" in i["text"] for i in out["items"]))  # 표에 없는 영어 이름
         from ourhome.rules import medicine
         self.assertEqual(medicine.korean_name("Tylenol 500"), "타이레놀")
@@ -888,7 +888,8 @@ class DrugNameIndexTests(unittest.TestCase):
              ["타이레놀콜드-에스정", "Tylenol Cold-S Tab.", 1], ["판콜에이내복액", "Pancold-A Solution", 1],
              ["판콜에스내복액", "Pancold-S Solution", 1], ["노바스크정5밀리그람", "Norvasc Tab. 5mg", 0],
              ["노바스크정10밀리그람", "Norvasc Tab. 10mg", 0], ["이지엔6프로연질캡슐", "EZN6 Pro Soft Cap.", 1],
-             ["이지엔6애니연질캡슐", "EZN6 Any Soft Cap.", 1], ["무명정", "", 1])
+             ["이지엔6애니연질캡슐", "EZN6 Any Soft Cap.", 1], ["무명정", "", 1],
+             ["넬슨이부프로펜정", "Ibuprofen Tab. 200mg", 1], ["동광이부프로펜정", "Ibuprofen Tab. 400mg", 1])
 
     def setUp(self):
         from ourhome import config
@@ -916,6 +917,19 @@ class DrugNameIndexTests(unittest.TestCase):
         self.assertEqual(k("Advil"), "애드빌")  # 표에 없으면 자주 쓰는 상표 표
         self.assertIsNone(k("qwerty"))
         self.assertIsNone(k("타이레놀"))
+
+    def test_ambiguous_english_asks_with_candidates(self):
+        from ourhome import tools as t
+        self.assertEqual(self.medicine.korean_name("EZN6 Soft"), "이지엔6")  # 여럿이어도 공통 상표명이 있으면 그것으로
+        self.assertIsNone(self.medicine.korean_name("Ibuprofen"))  # 회사마다 이름이 달라 하나를 짚지 않는다
+        self.assertEqual(self.medicine.search_variants("Ibuprofen"), [])
+        self.assertEqual(self.medicine.korean_name("Ibuprofen 400mg"), "동광이부프로펜정")
+        with self.assertRaisesRegex(ValueError, "여러 개예요"):
+            t.check_medicine(otc_name="Ibuprofen", members=[{"name": "엄마", "age": 40}])
+
+    def test_mixed_exact_korean_span_wins(self):
+        v = self.medicine.search_variants("노바스크정5밀리그람 (Norvasc Tab. 10mg)")
+        self.assertEqual(v[1], "노바스크정5밀리그람")  # 한글 제품명이 통째로 있으면 그것이 먼저
 
     def test_mixed_and_full_audit(self):
         from scripts import check_drugs
