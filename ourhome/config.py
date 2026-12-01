@@ -38,6 +38,22 @@ def now_kst_hour() -> int:
     return dt.datetime.now(KST).hour
 
 
+# 기상청 단기예보 05시 발표는 05:10 쯤부터 받을 수 있다. 그 전(새벽)에는 '현재 이후의 base_time' 오류가 난다.
+KMA_0500_READY = (5, 10)
+
+
+def kma_base(date_iso: str, now: dt.datetime | None = None) -> tuple[str, str]:
+    """단기예보 발표 기준(base_date, base_time). 평소에는 그날 05시 발표(아침 7시 기준과 같음).
+
+    오늘 새벽 05:10 전에는 아직 05시 발표가 없으므로 전날 23시 발표를 쓴다(그날 예보가 들어 있음).
+    """
+    now = now or dt.datetime.now(KST)
+    if date_iso == now.date().isoformat() and (now.hour, now.minute) < KMA_0500_READY:
+        prev = dt.date.fromisoformat(date_iso) - dt.timedelta(days=1)
+        return prev.strftime("%Y%m%d"), "2300"
+    return ymd(date_iso), "0500"
+
+
 def neis_key() -> str:
     return os.environ.get("NEIS_API_KEY", "")
 

@@ -554,6 +554,18 @@ class LooseInputTests(Base):
             server._run(tools.check_air_weather, "2026-12-08", 1, None, {"sgg": "중구"})
 
 
+class KmaBaseTests(unittest.TestCase):
+    def test_early_morning_uses_previous_2300(self):
+        from ourhome import config
+        kst = config.KST
+        import datetime as dt
+        early = dt.datetime(2026, 12, 2, 2, 20, tzinfo=kst)
+        self.assertEqual(config.kma_base("2026-12-02", early), ("20261201", "2300"))
+        self.assertEqual(config.kma_base("2026-12-02", early.replace(hour=5, minute=10)), ("20261202", "0500"))
+        # 기준일(지난 날짜)·저장본은 언제 실행해도 05시 발표 그대로
+        self.assertEqual(config.kma_base("2026-12-08", early), ("20261208", "0500"))
+
+
 class ServerTests(unittest.TestCase):
     def test_port_prefers_platform_port(self):
         import os
