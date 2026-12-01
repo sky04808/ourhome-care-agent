@@ -644,3 +644,42 @@ class AuditFixTests(Base):
         rows = [{"dataTime": "2026-12-01 23:00"}, {"dataTime": "2026-12-01 24:00"}]
         self.assertEqual(aw.pick_morning(rows, "2026-12-02", 1)["dataTime"], "2026-12-01 24:00")
         self.assertIsNone(aw.pick_morning(rows, "2026-12-01", 7))
+
+
+class AuditFixTests2(Base):
+    """2026-12-02 2차 점검."""
+
+    def test_region_variants(self):
+        cases = {"서울 강남구 역삼동": "강남구", "부산 해운대구 우동 123": "해운대구", "포항 북구": "포항시북구",
+                 "인천 남구": "미추홀구", "인천 동구": "제물포구", "세종시": "세종특별자치시"}
+        for addr, sgg in cases.items():
+            self.assertEqual(regions.find(None, addr)["sgg"], sgg, addr)
+        with self.assertRaises(regions.RegionError) as e:
+            regions.find(None, "인천 중구")
+        self.assertIn("제물포구·영종구", str(e.exception))
+        self.assertEqual(regions.complete({"ctpv": "부산광역시", "address": "부산 해운대구"})["sgg"], "해운대구")
+
+    def test_daycare_by_name_and_condition_words(self):
+        r = tools.check_school_meal(as_of="2026-12-08", members=[{"name": "아들", "school": "해님어린이집"}])
+        self.assertTrue(any("붙여넣어" in t for t in self.texts(r)))
+        self.assertTrue(aw.is_sensitive({"conditions": ["소아천식"]}))
+
+    def test_medicine_asks_who_when_several_take_medicine(self):
+        m = families.test_family(3)["members"]
+        m[3]["medicines"] = ["노바스크정5밀리그램"]
+        with self.assertRaises(ValueError) as e:
+            tools.check_medicine(otc_name="판콜에이", members=m, as_of="2026-12-08")
+        self.assertIn("누가 드실 약", str(e.exception))
+
+    def test_replay_falls_back_only_for_dateless_data(self):
+        snap = self.tmp / "snap" / "2026-12-08"
+        snap.mkdir(parents=True)
+        c = DataClient("2026-12-08", mode="auto", fetcher=fake_fetch, snapshot_root=self.tmp / "snap",
+                       cache_root=self.tmp / "cache")
+        self.assertTrue(datagokr.drug_permit(c, "판콜에이"))  # 약 정보는 실시간으로 대신
+        with self.assertRaises(DataUnavailable):
+            datagokr.air_realtime(c, "강남구")  # 그날 아침 값은 대신하지 않음
+        strict = DataClient("2026-12-08", mode="auto", fetcher=fake_fetch, snapshot_root=self.tmp / "snap",
+                            cache_root=self.tmp / "cache", live_fallback=False)
+        with self.assertRaises(DataUnavailable):
+            datagokr.drug_permit(strict, "판콜에이")

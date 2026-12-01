@@ -77,8 +77,8 @@ def _check_school_codes() -> list[str]:
     return missing
 
 
-def run(mode: str, base: str = BASE) -> int:
-    tools.CLIENT_FACTORY = lambda d: DataClient(d, mode=mode)
+def run(mode: str, base: str = BASE, strict: bool = False) -> int:
+    tools.CLIENT_FACTORY = lambda d: DataClient(d, mode=mode, live_fallback=not strict)
     problems = 0
     for name, fn, kwargs in calls(base):
         res = fn(**kwargs)
@@ -128,9 +128,10 @@ def main() -> None:
         sys.exit(1 if run("record") else 0)
 
     if a.action == "check":
-        first = run("auto", base)
+        # 저장본만으로 끝나는지 보려고 실시간 대체를 끈다
+        first = run("auto", base, strict=True)
         # 두 번 실행해 결과가 같은지 확인
-        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto", live_fallback=False)
         same = all(json.dumps(fn(**kw), ensure_ascii=False) == json.dumps(fn(**kw), ensure_ascii=False)
                    for _, fn, kw in calls(base))
         print("재실행 결과 동일" if same else "재실행 결과가 달라요!")

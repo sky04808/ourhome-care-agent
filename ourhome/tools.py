@@ -134,7 +134,8 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
 
     for m in school_kids:
         sch = m["school"]
-        if sch.get("type") == "daycare":
+        # 유치원·어린이집은 NEIS 급식 정보가 없다(이름만 넘겨도 학교 검색으로 보내지 않는다)
+        if sch.get("type") == "daycare" or any(k in (sch.get("name") or "") for k in ("어린이집", "유치원")):
             rep.add("참고", m["name"], "급식",
                     "어린이집·유치원 식단은 공개된 급식 API가 없어요. 받은 식단표를 붙여넣어 주시면 알레르기 재료를 확인할게요.",
                     "안내")
@@ -241,7 +242,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
             for m in fam["members"]:
                 if aw.is_sensitive(m):
                     lv, eg, t = aw.air_advice(g["grade"], True)
-                    cond = "·".join(c for c in m.get("conditions", []) if c in aw.SENSITIVE)
+                    cond = "·".join(aw.sensitive_conditions(m))
                     rep.add(lv, m["name"], "대기질(질환 기준)",
                             f"{cond}{josa(cond, '이/가')} 있어 한 단계 엄격하게 봤어요({aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
                             src + " + 질환별 기준", grade=aw.GRADES[eg])
@@ -324,6 +325,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     client = _client(as_of)
     rep = Report(fam, client)
     people = [m for m in families.find_member(fam, member_name) if m.get("medicines") or member_name]
+    if otc_name and not member_name and len(people) > 1:
+        # 여러 사람의 약을 한데 섞어 비교하면 누구 약과 겹치는지 틀리게 말하게 된다
+        raise ValueError(f"누가 드실 약인가요? 약을 드시는 가족: {', '.join(m['name'] for m in people)}")
 
     # 복용 중인 약 확인(이름이 실제 허가 품목인지)과 오늘 시간표
     rx_info: dict[str, dict] = {}
@@ -451,10 +455,13 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     if easy:
         rep.add("참고", who_name, "약 설명", f"효능: {medicine.short(easy.get('efcyQesitm', ''), 80)} 주의: {medicine.short(easy.get('atpnQesitm', ''), 100)}",
                 "식약처 e약은요")
-    rx_list = ", ".join(rx_info) or "없음"
+    age_txt = f"({who_age}세)" if who_age is not None else ""
+    subj = f"{who_name}{age_txt}{josa(who_name, '이/가')}"
+    ask = f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
     rep.extra["pharmacist_memo"] = (
-        f"약사님께: {who_name}({who_age if who_age is not None else '?'}세)이 복용 중인 처방약은 {rx_list}입니다. "
-        f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
+        (f"약사님께: {subj} 복용 중인 처방약은 {', '.join(rx_info)}입니다. {ask}" if rx_info
+         else f"약사님께: {subj} ‘{otc_name}’{josa(otc_name, '을/를')} 먹으려고 하는데 괜찮은지 확인 부탁드립니다. "
+              "등록된 복용 약은 없습니다. ")
         + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings else "공공데이터에서 찾은 주의 항목은 없었습니다.")
     )
     rep.extra["notice"] = "의료 판단이 아닌 주의 정보예요. 최종 결정은 약사·의사와 상의해 주세요."

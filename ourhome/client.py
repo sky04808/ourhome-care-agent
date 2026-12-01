@@ -42,6 +42,12 @@ def request_key(url: str, params: dict) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
 
+# 기준일 저장본에 없는 조회라도 날짜와 상관없는 자료(약 정보, 학교·급식 기록, 복지 목록, 공휴일, 측정소 목록)는
+# 실시간으로 받아 답한다. 심사위원이 시나리오에 없는 약을 물어도 '저장본에 없어요'로 끝나지 않게.
+# 미세먼지·예보·특보처럼 그날 아침 값이어야 하는 것은 실시간으로 대신하지 않는다(다른 날 값이 섞이므로).
+DATELESS_SOURCES = {"mfds", "neis", "welfare", "kasi"}
+DATELESS_URL_PARTS = ("MsrstnInfoInqireSvc",)
+
 Fetcher = Callable[[str, dict], str]
 # 응답이 기관 오류(키 오류, 필수값 누락 등)이면 DataUnavailable 을 내는 함수
 Checker = Callable[[str], object]
@@ -72,13 +78,15 @@ def _http_get(url: str, params: dict) -> str:
 
 class DataClient:
     def __init__(self, as_of: str, mode: str | None = None, fetcher: Fetcher | None = None,
-                 snapshot_root: Path | None = None, cache_root: Path | None = None):
+                 snapshot_root: Path | None = None, cache_root: Path | None = None,
+                 live_fallback: bool = True):
         self.as_of = as_of
         self.mode = (mode or config.snapshot_mode()).lower()
         self.fetcher = fetcher or _http_get
         self.snapshot_dir = (snapshot_root or config.SNAPSHOT_DIR) / as_of
         self.cache_dir = (cache_root or config.CACHE_DIR) / config.today_kst()
         self._memo: dict[str, str] = {}
+        self.live_fallback = live_fallback
 
     @property
     def replaying(self) -> bool:
@@ -114,7 +122,9 @@ class DataClient:
         if self.replaying:
             if snap.exists():
                 return json.loads(snap.read_text(encoding="utf-8"))["body"]
-            raise DataUnavailable(source, "기준일 저장본에 이 조회가 없어요")
+            dateless = source in DATELESS_SOURCES or any(p in url for p in DATELESS_URL_PARTS)
+            if not (self.live_fallback and dateless):
+                raise DataUnavailable(source, "기준일 저장본에 이 조회가 없어요")
 
         cached = self.cache_dir / f"{cache_key or key}.json"
         if self.mode != "record" and cached.exists():
