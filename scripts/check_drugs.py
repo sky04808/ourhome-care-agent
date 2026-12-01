@@ -63,11 +63,18 @@ class LiveSearch:
 
 
 def resolve(search: Callable[[str], list[dict]], name: str) -> str | None:
-    """도구의 _permit 과 같은 순서로 찾는다."""
+    """도구의 _permit 과 같은 순서로 찾는다(한 검색어가 서버 오류여도 다음 쓰는 법으로)."""
+    err = None
     for q in medicine.search_variants(name):
-        hit = medicine.best_match(search(q), q, "ITEM_NAME")
+        try:
+            hit = medicine.best_match(search(q), q, "ITEM_NAME")
+        except DataUnavailable as e:
+            err = err or e
+            continue
         if hit:
             return hit["ITEM_NAME"]
+    if err:
+        raise err
     return None
 
 
