@@ -420,3 +420,27 @@ class ScenarioTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServerTests(unittest.TestCase):
+    def test_port_prefers_platform_port(self):
+        import os
+        from ourhome import server
+        old = {k: os.environ.get(k) for k in ("PORT", "OURHOME_PORT")}
+        try:
+            os.environ.pop("PORT", None)
+            os.environ["OURHOME_PORT"] = "8000"
+            self.assertEqual(server.port(), 8000)
+            os.environ["PORT"] = "3000"
+            self.assertEqual(server.port(), 3000)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_ping_health_url(self):
+        from scripts import ping_server
+        self.assertEqual(ping_server.health_url("https://a.example/mcp"), "https://a.example/health")
+        self.assertEqual(ping_server.health_url("https://a.example/mcp/"), "https://a.example/health")
