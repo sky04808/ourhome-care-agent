@@ -32,9 +32,20 @@ def life_stage(age: int) -> str:
     return "노년"
 
 
+# 장애는 그 사람 자신의 특성이다. 가족에 장애인이 있다고 부모까지 '장애인 대상' 서비스로 찾지 않는다
+PERSONAL_TARGETS = {"장애인"}
+
+
+def _own_targets(member: dict) -> set[str]:
+    return {HOUSEHOLD_ALIASES[f] for f in member.get("household", []) if f in HOUSEHOLD_ALIASES}
+
+
+def _family_targets(family: dict) -> set[str]:
+    return {HOUSEHOLD_ALIASES[f] for f in family.get("household", []) if f in HOUSEHOLD_ALIASES}
+
+
 def target_code(member: dict, family: dict) -> str | None:
-    flags = list(member.get("household", [])) + list(family.get("household", []))
-    names = [HOUSEHOLD_ALIASES.get(f) for f in flags]
+    names = _own_targets(member) | (_family_targets(family) - PERSONAL_TARGETS)
     for preferred in ("장애인", "한부모·조손", "다자녀", "저소득", "다문화·탈북민", "보훈대상자"):
         if preferred in names:
             return TARGET_CODES[preferred]
@@ -46,18 +57,56 @@ SPECIFIC_TARGETS = {"장애": "장애인", "한부모": "한부모·조손", "�
                     "다문화": "다문화·탈북민", "탈북": "다문화·탈북민", "보훈": "보훈대상자"}
 
 
-def member_targets(member: dict, family: dict) -> set[str]:
-    flags = list(member.get("household", [])) + list(family.get("household", []))
-    return {HOUSEHOLD_ALIASES[f] for f in flags if f in HOUSEHOLD_ALIASES}
+FAMILY_WORDS = ("가족", "부모", "보호자", "양육")
+FEMALE_ROLES = {"엄마", "어머니", "딸", "큰딸", "작은딸", "할머니", "외할머니", "누나", "언니", "여동생", "아내"}
+MALE_ROLES = {"아빠", "아버지", "아들", "큰아들", "작은아들", "할아버지", "외할아버지", "형", "오빠", "남동생", "남편"}
+
+
+def _tags(service: dict) -> str:
+    return service.get("trgterIndvdlArray") or service.get("trgterIndvdlNmArray") or ""
 
 
 def fits_target(service: dict, member: dict, family: dict) -> bool:
     """장애인·한부모처럼 특정 가구만 받는 서비스는 그 특성이 있는 구성원에게만 후보로 보여 준다.
     소득(저소득)은 판정하지 않으므로 소득 조건만 있는 서비스는 그대로 후보로 둔다.
+    가족에 장애인이 있으면, 장애인 대상 서비스 중 이름·설명에 가족·부모·보호자·양육이 들어간 것만 다른 가족에게 보여 준다.
     (2026-12-01 실제 응답: 중앙부처 trgterIndvdlArray, 지자체 trgterIndvdlNmArray 에 '장애인,저소득' 꼴)"""
-    raw = service.get("trgterIndvdlArray") or service.get("trgterIndvdlNmArray") or ""
-    needed = {cat for tok in re.split(r"[,/]", raw) for key, cat in SPECIFIC_TARGETS.items() if key in tok}
-    return not needed or bool(needed & member_targets(member, family))
+    needed = {cat for tok in re.split(r"[,/]", _tags(service)) for key, cat in SPECIFIC_TARGETS.items() if key in tok}
+    if not needed or needed & _own_targets(member):
+        return True
+    fam_hit = needed & _family_targets(family)
+    if not fam_hit:
+        return False
+    if fam_hit <= PERSONAL_TARGETS:
+        text = (service.get("servNm") or "") + (service.get("servDgst") or "")
+        return any(w in text for w in FAMILY_WORDS)
+    return True
+
+
+def gender_of(member: dict) -> str | None:
+    if member.get("gender") in ("F", "M"):
+        return member["gender"]
+    name = member.get("name", "")
+    return "F" if name in FEMALE_ROLES else "M" if name in MALE_ROLES else None
+
+
+def fits_name(service: dict, member: dict) -> bool:
+    """서비스 이름이 특정 사람만을 말하면 맞지 않는 구성원에게는 빼는 규칙(2026-12-01 실제 결과 검토로 추가):
+    임산부·임신·출산 → 임신 표시가 있는 사람만 / '여성' → 남성 제외 / '아빠'·'남성' → 여성과 미성년 제외."""
+    name = service.get("servNm") or ""
+    flags = set(member.get("household", []))
+    if any(k in name for k in ("임산부", "임신", "출산")) and not flags & {"임신", "임산부"}:
+        return False
+    g = gender_of(member)
+    if "여성" in name and g == "M":
+        return False
+    if any(k in name for k in ("아빠", "남성")) and (g == "F" or member.get("age", 30) < 19):
+        return False
+    return True
+
+
+def fits(service: dict, member: dict, family: dict) -> bool:
+    return fits_target(service, member, family) and fits_name(service, member)
 
 
 def is_new(last_mod_ymd: str, as_of_iso: str) -> bool:
@@ -82,10 +131,11 @@ def in_period(begin: str, end: str, as_of_iso: str) -> bool:
 
 
 def rank(services: list[dict]) -> list[dict]:
-    """조회수 많은 순, 같으면 서비스 ID 순(결과 순서를 고정)."""
+    """소득 조건이 없는 서비스 먼저, 그다음 조회수 많은 순, 같으면 서비스 ID 순(결과 순서를 고정).
+    소득은 판정하지 않으므로 생계급여처럼 저소득 대상 서비스가 모든 어른 맨 위에 오지 않게 한다."""
     def views(s):
         try:
             return int(s.get("inqNum") or 0)
         except ValueError:
             return 0
-    return sorted(services, key=lambda s: (-views(s), s.get("servId", "")))
+    return sorted(services, key=lambda s: ("저소득" in _tags(s), -views(s), s.get("servId", "")))
