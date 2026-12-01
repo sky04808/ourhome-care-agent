@@ -111,10 +111,11 @@ def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[
 
 # --- 기상청 -----------------------------------------------------------------
 def kma_forecast(client: DataClient, date_iso: str, nx: int, ny: int) -> list[dict]:
-    """기준일 05시 발표 단기예보(그날 아침 7시에 볼 수 있는 가장 최신 발표)."""
+    """기준일 05시 발표 단기예보(그날 아침 7시에 볼 수 있는 가장 최신 발표). 오늘 새벽엔 전날 23시 발표."""
+    base_date, base_time = config.kma_base(date_iso)
     text = client.get("kma", config.KMA_VILAGE_FCST, {
         **_key(), "dataType": "JSON", "numOfRows": 1000, "pageNo": 1,
-        "base_date": config.ymd(date_iso), "base_time": "0500", "nx": nx, "ny": ny,
+        "base_date": base_date, "base_time": base_time, "nx": nx, "ny": ny,
     }, check=lambda t: _json_items(t, "기상청 단기예보"))
     return _json_items(text, "기상청 단기예보")
 
