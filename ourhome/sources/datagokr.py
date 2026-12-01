@@ -186,7 +186,9 @@ def welfare_central(client: DataClient, life: str | None, target: str | None, ag
 
 def welfare_local(client: DataClient, ctpv: str, sgg: str, life: str | None, target: str | None,
                   age: int | None) -> list[dict]:
-    params = {**_key(), "pageNo": 1, "numOfRows": 100, "ctpvNm": ctpv, "sggNm": sgg}
+    params = {**_key(), "pageNo": 1, "numOfRows": 100, "ctpvNm": ctpv}
+    if sgg:  # 세종처럼 시·군·구가 없는 곳은 시·도로만 찾는다
+        params["sggNm"] = sgg
     if life:
         params["lifeArray"] = life
     if target:

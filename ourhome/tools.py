@@ -8,6 +8,7 @@ level 은 '위험' → '할 일' → '참고' 순서로 보여 준다.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any
 
 from . import config, families, regions
@@ -309,6 +310,16 @@ def _permit(client: DataClient, name: str) -> dict | None:
     return None
 
 
+def _easy(client: DataClient, name: str, permit: dict | None) -> dict | None:
+    """e약은요 설명. 띄어쓰기를 달리 쓴 이름, 허가정보에서 찾은 정식 제품명으로도 찾아본다."""
+    tries = medicine.search_variants(name) + ([permit["ITEM_NAME"]] if permit and permit.get("ITEM_NAME") else [])
+    for q in dict.fromkeys(tries):
+        hit = medicine.best_match(datagokr.easy_drug(client, q), q, "itemName")
+        if hit:
+            return hit
+    return None
+
+
 DUR_INGREDIENT_ROWS = 30
 
 
@@ -378,12 +389,13 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     who_age = who.get("age") if who else None
     try:
         permit = _permit(client, otc_name)
-        easy = medicine.best_match(datagokr.easy_drug(client, otc_name), otc_name, "itemName")
+        easy = _easy(client, otc_name, permit)
     except DataUnavailable as e:
         rep.fail(e, "의약품")
         return rep.done()
     if permit is None and easy is None:
-        rep.add("위험", who_name, "사려는 약", f"‘{otc_name}’{josa(otc_name, '은/는')} 찾을 수 없는 약이에요. 상자에 적힌 제품명을 다시 알려 주세요.",
+        hint = " 한글 제품명으로 알려 주세요." if re.fullmatch(r"[A-Za-z0-9 .\-]+", otc_name) else " 상자에 적힌 제품명을 다시 알려 주세요."
+        rep.add("위험", who_name, "사려는 약", f"‘{otc_name}’{josa(otc_name, '은/는')} 찾을 수 없는 약이에요.{hint}",
                 "식약처 의약품 제품 허가정보·e약은요")
         return rep.done()
 
@@ -468,11 +480,18 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
             if who_age is None:
                 text += " 드실 분의 나이를 알려 주시면 어르신·어린이 주의 성분도 확인할게요."
         rep.add("참고", who_name, "병용 확인", text, "식약처 DUR·허가정보")
-    if easy:
-        parts = [f"{label}: {medicine.short(easy.get(f) or '', n)}" for label, f, n in
-                 (("효능", "efcyQesitm", 80), ("주의", "atpnQesitm", 100)) if (easy.get(f) or "").strip()]
-        if parts:
-            rep.add("참고", who_name, "약 설명", " ".join(parts), "식약처 e약은요")
+    parts = [f"{label}: {medicine.short(easy.get(f) or '', n)}" for label, f, n in
+             (("효능", "efcyQesitm", 80), ("주의", "atpnQesitm", 100)) if (easy.get(f) or "").strip()] if easy else []
+    if parts:
+        rep.add("참고", who_name, "약 설명", " ".join(parts), "식약처 e약은요")
+    elif permit:  # e약은요에 없는 약(일부 일반약)은 허가정보의 분류만 알려 준다
+        kind = re.sub(r"^\[\d+\]", "", permit.get("PRDUCT_TYPE") or "").replace(".", "·").strip()
+        sort = permit.get("SPCLTY_PBLC") or ""
+        what = ", ".join(x for x in (sort, kind) if x)
+        rep.add("참고", who_name, "약 설명",
+                f"{permit.get('ITEM_NAME') or otc_name}" + (f"({what})" if what else "")
+                + ". 쉬운 설명(e약은요)이 없는 약이라 효능·주의는 상자 설명서나 약사님께 확인해 주세요.",
+                "식약처 의약품 제품 허가정보")
     age_txt = f"({who_age}세)" if who_age is not None else ""
     subj = f"{who_name}{age_txt}{josa(who_name, '이/가')}"
     ask = f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
@@ -597,6 +616,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         except DataUnavailable as e:
             rep.fail(e, "중앙부처 복지서비스")
 
+    if searched and not (reg.get("ctpv") and reg.get("sgg")):
+        rep.errors.append("사는 시·군·구를 알려 주시면 우리 동네(지자체) 지원도 찾아볼게요. 지금은 전국 지원만 보여 드려요.")
     if no_age:
         names = "·".join(no_age)
         rep.errors.append(f"{names}의 나이를 알려 주시면 맞는 지원을 찾아볼게요.")

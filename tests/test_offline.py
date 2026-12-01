@@ -830,3 +830,37 @@ class ToolCheckScriptTests(Base):
             book.note(name, how, out)
         self.assertNotIn("crash", book.counts)
 
+
+class ToolCheckFindingsTests(Base):
+    def test_empty_parens_in_dish_name(self):
+        from ourhome.rules import allergy
+        self.assertEqual(allergy.parse_neis_dishes("카레라이스(채식)() (2.)"), [{"name": "카레라이스(채식)", "codes": [2]}])
+
+    def test_province_only_region_is_enough_for_school(self):
+        from ourhome import regions
+        self.assertEqual(regions.complete({"address": "부산광역시"}), {"ctpv": "부산광역시"})
+        self.assertEqual(regions.complete({"ctpv": "부산", "address": "해운대구"})["sgg"], "해운대구")
+        with self.assertRaisesRegex(ValueError, "사는 지역"):
+            tools.check_air_weather(members=[{"name": "엄마", "age": 40}], region="부산")
+        out = tools.find_family_support(members=[{"name": "엄마", "age": 40}], region="부산")
+        self.assertTrue(any("시·군·구를 알려 주시면" in e for e in out["errors"]))
+
+    def test_welfare_names_for_new_gu_and_sejong(self):
+        from ourhome import regions
+        self.assertIn(["인천광역시", "서구"], regions.complete({"address": "인천 검단구"})["welfare_names"])
+        self.assertIn(["세종특별자치시", ""], regions.complete({"address": "세종"})["welfare_names"])
+
+    def test_medicine_space_variant_and_fallback_description(self):
+        from unittest import mock
+
+        from ourhome.rules import medicine
+        from ourhome.sources import datagokr
+        self.assertIn("어린이타이레놀현탁액", medicine.search_variants("어린이 타이레놀 현탁액"))
+        with mock.patch.object(datagokr, "easy_drug", return_value=[]):
+            out = tools.check_medicine(otc_name="판콜에이", members=[{"name": "엄마", "age": 40}])
+        desc = [i["text"] for i in out["items"] if i["topic"] == "약 설명"]
+        self.assertEqual(len(desc), 1)
+        self.assertIn("상자 설명서나 약사님께", desc[0])
+        out = tools.check_medicine(otc_name="tylenol", members=[{"name": "엄마", "age": 40}])
+        self.assertTrue(any("한글 제품명" in i["text"] for i in out["items"]))
+
