@@ -16,3 +16,4 @@ cache/
 # API 점검 결과(scripts/check_apis.py)
 api_check_report.json
 school_check_report.json
+tool_check_report.json
