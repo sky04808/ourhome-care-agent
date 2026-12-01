@@ -69,6 +69,7 @@ def ymd(date_iso: str) -> str:
 # 확인 필요(TODO-VERIFY): 아래 경로와 버전은 각 기관 기술문서로 한 번 더 확인한다.
 NEIS_BASE = "https://open.neis.go.kr/hub"
 AIRKOREA_REALTIME = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMsrstnAcctoRltmMesureDnsty"
+AIRKOREA_STATIONS = "https://apis.data.go.kr/B552584/MsrstnInfoInqireSvc/getMsrstnList"
 AIRKOREA_FORECAST = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMinuDustFrcstDspth"
 KMA_VILAGE_FCST = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst"
 KMA_WARNING_STATUS = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getPwnStatus"

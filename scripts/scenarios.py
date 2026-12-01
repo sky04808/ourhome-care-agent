@@ -5,6 +5,8 @@
   → 저장본만으로 모든 호출이 끝나는지, 같은 결과가 두 번 나오는지 본다.
 - 미리 보기(사람이 읽기 쉬운 줄): python -m scripts.scenarios brief --date 2026-12-01
   → 저장본이 없는 날짜는 실시간으로 불러, 실제 데이터로 판정이 어떻게 나오는지 본다.
+- 다른 지역(전국): python -m scripts.scenarios brief --date 2026-12-02 --region "부산 해운대구" --school "해운대초등학교"
+  → 테스트 가족 3을 그 지역으로 옮겨(학교는 이름으로 찾음) 네 도구를 실시간으로 부른다.
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ from ourhome import config, families, tools
 from ourhome.client import DataClient
 
 BASE = config.JUDGING_BASE_DATE
-EXTRA_DATES = ["2026-12-25", "2027-03-02"]  # 시나리오 6(성탄절, 식단 미등록)
+EXTRA_DATES = ["2026-12-25", "2027-03-02"]
+NATION_EXAMPLE = "부산광역시 해운대구"  # 시나리오 6(성탄절, 식단 미등록)
 
 
 def calls(base: str = BASE) -> list[tuple[str, callable, dict]]:
@@ -35,9 +38,25 @@ def calls(base: str = BASE) -> list[tuple[str, callable, dict]]:
          {"as_of": base, "family_id": 3, "member_name": "할머니",
           "members": _with_unknown_drug()}),
     ]
+    # 전국 예시: 저장본에 서울 밖 지역도 하나 남겨, 심사 때 '다른 지역' 질문에도 기준일 데이터로 답한다
+    out += region_calls(base, NATION_EXAMPLE, None)
     for d in EXTRA_DATES:
         out.append((f"시나리오6 급식 {d}", tools.check_school_meal, {"as_of": d, "family_id": 3, "member_name": "아들"}))
     return out
+
+
+def region_calls(base: str, address: str, school: str | None) -> list[tuple[str, callable, dict]]:
+    """테스트 가족 3을 다른 지역으로 옮겨 본다(전국 지원 확인용)."""
+    members = families.test_family(3)["members"]
+    for m in members:
+        if m.get("school"):
+            m["school"] = {"name": school} if school else {"type": "daycare", "name": "어린이집"}
+    kw = {"as_of": base, "family_id": 3, "members": members, "region": {"address": address}}
+    return [
+        (f"{address} 급식", tools.check_school_meal, kw),
+        (f"{address} 공기·날씨", tools.check_air_weather, kw),
+        (f"{address} 지원", tools.find_family_support, kw),
+    ]
 
 
 def _with_unknown_drug() -> list[dict]:
@@ -93,6 +112,8 @@ def main() -> None:
     p.add_argument("action", choices=["capture", "check", "show", "brief"])
     p.add_argument("--force", action="store_true", help="기준일이 오늘이 아니어도 저장(연습용)")
     p.add_argument("--date", default=BASE, help="check·show·brief 기준일(기본 2026-12-08). 저장본이 없으면 실시간")
+    p.add_argument("--region", help='brief: 다른 지역으로 보기. 예) "부산 해운대구"')
+    p.add_argument("--school", help='--region 과 함께: 학교 이름. 예) "해운대초등학교"')
     a = p.parse_args()
     base = config.parse_date(a.date)
 
@@ -123,7 +144,7 @@ def main() -> None:
 
     if a.action == "brief":
         tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
-        for name, fn, kw in calls(base):
+        for name, fn, kw in (region_calls(base, a.region, a.school) if a.region else calls(base)):
             print("\n".join(brief_lines(name, fn(**kw))))
 
 

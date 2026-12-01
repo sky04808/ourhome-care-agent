@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ourhome import families, tools
+from ourhome import families, regions, tools
 from ourhome.client import DataClient, DataUnavailable
 from ourhome.rules import air_weather as aw
 from ourhome.rules import allergy, medicine, welfare
@@ -420,6 +420,78 @@ class ScenarioTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NationwideTests(Base):
+    """서울 테스트 가족 밖, 전국 어느 시군구에서도 도구가 돌아가는지."""
+
+    def test_region_table_covers_country(self):
+        rows = regions.table()
+        self.assertGreater(len(rows), 250)
+        self.assertEqual(len({r["ctpv"] for r in rows}), 16)
+        # 테스트 가족 격자는 표와 같다(기상청 격자 엑셀 2610)
+        for fid in (1, 2, 3, 4):
+            reg = families.test_family(fid)["region"]
+            row = regions.find(reg["ctpv"], reg["sgg"])
+            self.assertEqual((row["nx"], row["ny"]), (reg["nx"], reg["ny"]))
+
+    def test_find_by_various_spellings(self):
+        for ctpv, sgg, want in [(None, "부산 해운대구", ("부산광역시", "해운대구")),
+                                ("부산", "해운대구", ("부산광역시", "해운대구")),
+                                (None, "광주시", ("경기도", "광주시")),
+                                ("광주광역시", "북구", ("전남광주통합특별시", "북구")),
+                                ("경기도", "수원시 장안구", ("경기도", "수원시장안구")),
+                                ("세종시", None, ("세종특별자치시", "세종특별자치시")),
+                                ("강원도", "강릉시", ("강원특별자치도", "강릉시"))]:
+            row = regions.find(ctpv, sgg)
+            self.assertEqual((row["ctpv"], row["sgg"]), want, (ctpv, sgg))
+        with self.assertRaisesRegex(regions.RegionError, "어느 시·도"):
+            regions.find(None, "중구")
+        with self.assertRaises(regions.RegionError):
+            regions.find("부산", "없는구")
+
+    def test_welfare_names_try_old_names(self):
+        self.assertEqual(regions.welfare_names(regions.find("광주", "북구")),
+                         [("전남광주통합특별시", "북구"), ("광주광역시", "북구")])
+        self.assertEqual(regions.welfare_names(regions.find("경기", "수원시장안구"))[0], ("경기도", "수원시"))
+
+    def test_warning_area_by_zone(self):
+        text = ("o 한파주의보 : 서울, 경기도(가평, 양평)\n"
+                "o 건조주의보 : 강원도(강릉평지, 고성평지), 부산(부산동부)\no 강풍주의보 : 경상남도(통영, 거제)")
+        hit = lambda addr: [w["name"] for w in aw.parse_warnings(text, regions.warn_spec(regions.find(None, addr)))]
+        self.assertEqual(hit("경기 가평군"), ["한파주의보"])
+        self.assertEqual(hit("경기 수원시"), [])
+        self.assertEqual(hit("강원 고성군"), ["건조주의보"])
+        self.assertEqual(hit("경남 고성군"), [])  # 같은 '고성'이라도 다른 도
+        self.assertEqual(hit("부산 해운대구"), ["건조주의보"])
+        self.assertEqual(hit("서울 마포구"), ["한파주의보"])
+        self.assertEqual(aw.parse_warnings(text, "서울")[0]["name"], "한파주의보")  # 예전 글자 방식
+
+    def test_test_family_region_unchanged(self):
+        self.assertEqual(families.resolve(3)["region"], families.test_family(3)["region"])
+        moved = families.resolve(3, region={"address": "부산 해운대구"})["region"]
+        self.assertEqual((moved["ctpv"], moved["nx"], moved["ny"]), ("부산광역시", 99, 75))
+        self.assertNotIn("station", moved)
+
+    def test_air_weather_busan_picks_nearest_working_station(self):
+        r = tools.check_air_weather("2026-12-08", 3, region={"ctpv": "부산", "sgg": "해운대구"})
+        srcs = {i["source"] for i in r["items"] if i["topic"] == "대기질"}
+        # 가장 가까운 '점검중'은 값이 없어 건너뛰고, 도로변보다 도시대기 측정소를 먼저 쓴다
+        self.assertEqual(srcs, {"에어코리아 좌동 측정소 2026-12-08 07:00"})
+        self.assertTrue(self.texts(r, "옷차림"))
+        self.assertEqual(r["errors"], [])
+
+    def test_school_by_name_nationwide(self):
+        members = [{"name": "아들", "age": 9, "school": {"name": "해운대초등학교"}, "allergies": ["땅콩"]}]
+        r = tools.check_school_meal("2026-12-08", members=members, region={"address": "부산 해운대구"})
+        self.assertTrue(self.texts(r, "급식 알레르기", "위험"))
+        # 같은 이름이 부산·서울에 있으면 사는 지역으로 고른다
+        members[0]["school"] = {"name": "중앙초등학교"}
+        r = tools.check_school_meal("2026-12-08", members=members, region={"address": "부산 중구"})
+        self.assertTrue(self.texts(r, "급식 알레르기", "위험"))
+        # 지역을 모르면 지어내지 않고 되묻는다
+        r = tools.check_school_meal("2026-12-08", members=members)
+        self.assertTrue(any("여러 곳" in e for e in r["errors"]))
 
 
 class ServerTests(unittest.TestCase):

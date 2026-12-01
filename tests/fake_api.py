@@ -44,11 +44,34 @@ SCHOOLS = [
 ]
 
 
+# 이름으로 찾는 전국 학교(같은 이름이 부산·서울에 모두 있는 경우 포함)
+NATION_SCHOOLS = [
+    {"ATPT_OFCDC_SC_CODE": "C10", "SD_SCHUL_CODE": "7150001", "SCHUL_NM": "해운대초등학교", "SCHUL_KND_SC_NM": "초등학교",
+     "LCTN_SC_NM": "부산광역시", "ORG_RDNMA": "부산광역시 해운대구 테스트로 1"},
+    {"ATPT_OFCDC_SC_CODE": "C10", "SD_SCHUL_CODE": "7150002", "SCHUL_NM": "중앙초등학교", "SCHUL_KND_SC_NM": "초등학교",
+     "LCTN_SC_NM": "부산광역시", "ORG_RDNMA": "부산광역시 중구 테스트로 2"},
+    {"ATPT_OFCDC_SC_CODE": "B10", "SD_SCHUL_CODE": "7010002", "SCHUL_NM": "중앙초등학교", "SCHUL_KND_SC_NM": "초등학교",
+     "LCTN_SC_NM": "서울특별시", "ORG_RDNMA": "서울특별시 성북구 테스트로 3"},
+]
+
+# 에어코리아 측정소(ver 1.1: dmX=경도, dmY=위도). 가장 가까운 곳은 점검 중이라 측정값이 없다
+STATIONS = [
+    {"stationName": "점검중", "addr": "부산 해운대구 우동", "mangName": "도시대기", "dmX": "129.1660", "dmY": "35.1600"},
+    {"stationName": "좌동", "addr": "부산 해운대구 좌동", "mangName": "도시대기", "dmX": "129.1780", "dmY": "35.1690"},
+    {"stationName": "해운대도로", "addr": "부산 해운대구", "mangName": "도로변대기", "dmX": "129.1659", "dmY": "35.1601"},
+    {"stationName": "광복동", "addr": "부산 중구 광복동", "mangName": "도시대기", "dmX": "129.0300", "dmY": "35.0990"},
+]
+
+
 def fake_fetch(url: str, params: dict) -> str:
     p = params
     if "schoolInfo" in url:
+        if p.get("SCHUL_NM") and not p.get("ATPT_OFCDC_SC_CODE"):
+            return _neis("schoolInfo", [s for s in NATION_SCHOOLS if p["SCHUL_NM"] in s["SCHUL_NM"]])
         kind = p.get("SCHUL_KND_SC_NM")
         return _neis("schoolInfo", [s for s in SCHOOLS if not kind or s["SCHUL_KND_SC_NM"] == kind])
+    if "getMsrstnList" in url:
+        return _dgk([s for s in STATIONS if s["addr"].startswith(p.get("addr", ""))])
     if "mealServiceDietInfo" in url:
         if not p.get("SD_SCHUL_CODE"):  # 실제 NEIS 도 학교 코드가 없으면 필수값 누락 오류
             return json.dumps({"RESULT": {"CODE": "ERROR-300", "MESSAGE": "필수 값이 누락되어 있습니다."}}, ensure_ascii=False)
@@ -64,6 +87,8 @@ def fake_fetch(url: str, params: dict) -> str:
             return _dgk({"item": {"dateKind": "01", "dateName": "기독탄신일", "isHoliday": "Y", "locdate": 20261225}})
         return _dgk("")
     if "getMsrstnAcctoRltmMesureDnsty" in url:
+        if p.get("stationName") == "점검중":
+            return _dgk([])
         return _dgk([
             {"dataTime": "2026-12-08 08:00", "pm10Value": "90", "pm25Value": "60"},
             {"dataTime": "2026-12-08 07:00", "pm10Value": "45", "pm25Value": "22"},

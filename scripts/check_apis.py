@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from ourhome import config
+from ourhome import config, regions
 from ourhome.client import DataClient, DataUnavailable
 from ourhome.rules import medicine
 from ourhome.sources import datagokr, neis
@@ -22,6 +22,7 @@ REPORT = config.ROOT / "api_check_report.json"
 # 확인에 쓰는 예시 값(테스트 가족 3: 서울 강남구, 할머니 78세)
 ATPT, GU, STATION, NX, NY = "B10", "강남구", "강남구", 61, 126
 OTC, RX = "판콜에이", "울트라셋이알서방정"
+_HAEUNDAE = (35.16002, 129.16581)  # 부산 해운대구청(기상청 격자 엑셀)
 
 Fields = list  # 항목 이름 목록. 튜플은 '이 중 하나만 있으면 됨'
 
@@ -106,6 +107,12 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
      ["EVENT_NM", "SBTR_DD_SC_NM"], None),
     (f"에어코리아 실시간({STATION})", lambda c, d: datagokr.air_realtime(c, STATION),
      ["dataTime", "pm10Value", "pm25Value"], _note_air),
+    ("에어코리아 측정소 목록(부산 해운대구 가까운 곳)", lambda c, d: datagokr.air_stations(c, "부산"),
+     ["stationName", "addr", "dmX", "dmY"],
+     lambda r: ", ".join(f"{s['station']} {s['km']}km" for s in regions.nearest_stations(r, *_HAEUNDAE))),
+    ("NEIS 학교 이름 검색(해운대초등학교)", lambda c, d: neis.find_school(c, "해운대초등학교"),
+     ["ATPT_OFCDC_SC_CODE", "SD_SCHUL_CODE", "SCHUL_NM", "LCTN_SC_NM"],
+     lambda r: ", ".join(f"{x.get('LCTN_SC_NM')} {x.get('SCHUL_NM')} {x.get('ATPT_OFCDC_SC_CODE')}" for x in r[:3])),
     ("에어코리아 예보", lambda c, d: datagokr.air_forecast(c, d), ["informCode", "informGrade"], None),
     (f"기상청 단기예보({NX},{NY})", lambda c, d: datagokr.kma_forecast(c, d, NX, NY),
      ["category", "fcstDate", "fcstTime", "fcstValue"],
