@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import xml.etree.ElementTree as ET
 
 from .. import config
@@ -142,12 +143,14 @@ def kma_warning_status(client: DataClient) -> list[dict]:
 def _drug_query(name: str) -> str:
     """식약처 약 검색어로 보낼 이름. 이름에 '%'가 있으면 식약처 서버가 'System Error'를 낸다
     (2026-12-02 실제 400개 점검: 실패 9건이 모두 '1%', '0.7%' 같은 이름). 검색은 이름 일부로도 찾으므로
-    '%' 앞까지만 보낸다('라미실덤겔1%(테르비나핀)' → '라미실덤겔1'). 고르는 일은 원래 이름으로 한다."""
+    '%'로 나뉜 조각 중 괄호 밖 글자가 가장 긴 조각만 보낸다
+    ('라미실덤겔1%(테르비나핀)' → '라미실덤겔1', '5%포도당키트주사' → '포도당키트주사'). 고르는 일은 원래 이름으로 한다."""
     name = (name or "").strip()
     if "%" not in name:
         return name
-    head = name.split("%", 1)[0].strip()
-    return head if len(head) >= 2 else name.replace("%", "")
+    parts = [p.strip() for p in name.split("%")]
+    best = max(parts, key=lambda p: len(re.sub(r"\([^()]*\)", "", p)))
+    return best if len(re.sub(r"\([^()]*\)", "", best)) >= 2 else name.replace("%", "")
 
 
 def easy_drug(client: DataClient, name: str) -> list[dict]:

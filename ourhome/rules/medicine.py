@@ -307,6 +307,8 @@ def search_variants(name: str) -> list[str]:
     out = [name.strip()]
     if ko:  # 영어 이름은 한글 제품명으로 먼저 찾는다
         out.insert(0, ko)
+        if cands and ko not in cands:  # 상표명('리드')만 알 때: 검색 결과가 100건을 넘어 잘리면 그 상표 제품의 전체 이름으로
+            out.insert(1, cands[0])
     out += mixed_parts(name)  # '타이레놀 ER'·'Tylenol(타이레놀)'처럼 섞어 쓴 이름
     if "밀리그램" in name:
         out.append(name.replace("밀리그램", "밀리그람"))
@@ -327,12 +329,20 @@ def best_match(rows: list[dict], name: str, field: str = "ITEM_NAME") -> dict | 
         return None
     def norm(r):
         return normalize_drug_name(r.get(field) or r.get(field.lower()) or r.get("itemName") or "")
+    raw = (name or "").replace(" ", "")
+
+    def same_raw(r):  # 괄호까지 글자 그대로 같은 품목이 먼저('(1:80,000)'과 '(1:100,000)', '(수출용)' 구분)
+        return 0 if (r.get(field) or r.get(field.lower()) or r.get("itemName") or "").replace(" ", "") == raw else 1
     ranked = sorted(rows, key=lambda r: (
         0 if norm(r) == key else 1 if norm(r).startswith(key) else 2 if key in norm(r) else 3,
-        len(norm(r)), norm(r)))
-    if ranked and key in norm(ranked[0]):
-        return ranked[0]
-    return None
+        same_raw(r), len(norm(r)), norm(r)))
+    if not ranked or key not in norm(ranked[0]):
+        return None
+    if len(rows) >= 100 and not norm(ranked[0]).startswith(key):
+        # 식약처는 한 번에 100건까지만 준다. 꽉 찬 결과에서 이름 '중간'에만 든 품목은 엉뚱한 약일 수 있어
+        # ('리드' → '가네리드정') 고르지 않고 다음 검색어로 넘어간다(2026-12-02 전체 점검)
+        return None
+    return ranked[0]
 
 
 def overlapping(a: list[str], b: list[str]) -> list[str]:
