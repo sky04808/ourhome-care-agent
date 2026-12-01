@@ -39,11 +39,10 @@ def _lunch(c: DataClient, d: str) -> list[dict]:
     return [row] if row else []
 
 
-# 지자체 복지는 조건을 하나씩 더해 가며 불러, 어떤 조건에서 결과가 사라지는지 본다
+# 지자체 복지: 조건 없음과 생애주기만 넣은 조회(나이를 넣으면 0건이라 도구에서도 빼고 부름: 2026-12-01)
 LOCAL_VARIANTS = {
     "조건 없음": (None, None),
     "노년": ("006", None),
-    "노년 78세": ("006", 78),
 }
 
 
@@ -58,14 +57,6 @@ def _local_detail(c: DataClient) -> list[dict]:
         if rows:
             return [datagokr.welfare_local_detail(c, rows[0]["servId"])]
     return []
-
-
-def _otc_full_name(c: DataClient) -> str:
-    """e약은요에서 찾은 정식 제품명(예: 판콜에이내복액). DUR가 제품명을 정확히 일치로 찾는지 보려고 쓴다."""
-    hit = medicine.best_match(datagokr.easy_drug(c, OTC), OTC, "itemName")
-    if not hit:
-        raise DataUnavailable("식약처 e약은요", f"'{OTC}' 정식 제품명을 못 찾음")
-    return hit.get("itemName", OTC)
 
 
 def _note_air(rows):
@@ -86,10 +77,6 @@ def _note_permit(rows):
             f" · 성분 항목들: {_ingr_keys(hit)} (사용: {used})")
 
 
-def _note_dur_sample(rows):
-    return "제품명 예시: " + " | ".join(str(r.get("ITEM_NAME", "")) for r in rows[:3])
-
-
 def _dur_probe(op: str, extra: dict) -> Callable[[DataClient, str], list[dict]]:
     """DUR 검색 조건 시험: 조건이 먹히면 그 품목만, 무시되면 엉뚱한 앞쪽 품목이 나온다."""
     def fn(c: DataClient, d: str) -> list[dict]:
@@ -100,18 +87,15 @@ def _dur_probe(op: str, extra: dict) -> Callable[[DataClient, str], list[dict]]:
 
 
 def _note_probe(rows):
-    return " | ".join(f"{x.get('ITEM_SEQ')} {x.get('ITEM_NAME')} [{x.get('INGR_NAME') or x.get('INGR_KOR_NAME')}]"
-                      for x in rows[:3])
+    return " | ".join(f"{x.get('ITEM_NAME')} [{x.get('INGR_NAME') or x.get('INGR_KOR_NAME')}]"
+                      + (f" {x.get('EFFECT_NAME')}" if x.get("EFFECT_NAME") else "") for x in rows[:3])
 
 
-ODSN = "getOdsnAtentInfoList03"  # 노인주의
-DUR_PROBES = [
-    ("이름 앞부분 '페니라민정'", ODSN, {"itemName": "페니라민정"}),
-    ("이름 전체 '페니라민정(클로르페니라민말레산염)'", ODSN, {"itemName": "페니라민정(클로르페니라민말레산염)"}),
-    ("itemSeq=196800036(판콜에이내복액)", ODSN, {"itemSeq": "196800036"}),
-    ("item_seq=196800036", ODSN, {"item_seq": "196800036"}),
-    ("ingrCode=D000893(클로르페니라민)", ODSN, {"ingrCode": "D000893"}),
-    ("DUR품목정보 getDurPrdlstInfoList03 판콜에이내복액", "getDurPrdlstInfoList03", {"itemName": "판콜에이내복액"}),
+DUR_PROBES = [  # 성분 기준 조회가 되는지(제품명 일부 검색으로 그 성분 행이 나오는지)
+    ("노인주의 성분 '클로르페니라민'", "getOdsnAtentInfoList03", {"itemName": "클로르페니라민"}),
+    ("효능군중복 성분 '아세트아미노펜'", "getEfcyDplctInfoList03", {"itemName": "아세트아미노펜"}),
+    ("효능군중복 성분 '트라마돌'", "getEfcyDplctInfoList03", {"itemName": "트라마돌"}),
+    ("특정연령대금기 성분 '덱스트로메토르판'", "getSpcifyAgrdeTabooInfoList03", {"itemName": "덱스트로메토르판"}),
 ]
 
 CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callable[[list[dict]], str] | None]] = [
@@ -142,17 +126,7 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
     (f"DUR 특정연령대금기({OTC})", lambda c, d: datagokr.dur(c, "특정연령대금기", OTC), ["PROHBT_CONTENT"], None),
     (f"DUR 효능군중복({OTC})", lambda c, d: datagokr.dur(c, "효능군중복", OTC), ["EFFECT_NAME"],
      lambda r: ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
-    # 아래 두 줄은 DUR가 제품명을 '일부만 맞아도' 찾는지, '정확히 같아야' 찾는지 가려내려는 것
-    ("DUR 노인주의(e약은요 정식 제품명)", lambda c, d: datagokr.dur(c, "노인주의", _otc_full_name(c)),
-     [("INGR_NAME", "INGR_KOR_NAME"), "PROHBT_CONTENT"],
-     lambda r: str(r[0].get("ITEM_NAME", ""))),
-    ("DUR 효능군중복(노바스크정5밀리그램)", lambda c, d: datagokr.dur(c, "효능군중복", "노바스크정5밀리그램"),
-     ["EFFECT_NAME"],
-     lambda r: f"{r[0].get('ITEM_NAME', '')} · " + ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
-    # 제품명 조건 없이 앞쪽 3건: 응답 자체가 비는지, 제품명이 어떤 모양인지 본다
-    *[(f"DUR {k}(조건 없음)", (lambda k: lambda c, d: datagokr.dur(c, k, None, rows=3))(k), ["ITEM_NAME"],
-       _note_dur_sample) for k in ("병용금기", "노인주의", "효능군중복")],
-    *[(f"DUR 노인주의 시험: {label}", _dur_probe(op, extra), [], _note_probe) for label, op, extra in DUR_PROBES],
+    *[(f"DUR {label}", _dur_probe(op, extra), [], _note_probe) for label, op, extra in DUR_PROBES],
     ("복지 중앙부처(노년 78세)", lambda c, d: datagokr.welfare_central(c, "006", None, 78),
      ["servId", "servNm", "servDgst", "inqNum", "jurMnofNm", "onapPsbltYn", "servDtlLink"], None),
     *[(f"복지 지자체({GU}, {v})", (lambda v: lambda c, d: _local(c, v))(v),

@@ -233,6 +233,26 @@ def _permit(client: DataClient, name: str) -> dict | None:
     return medicine.best_match(datagokr.drug_permit(client, name), name, "ITEM_NAME")
 
 
+DUR_INGREDIENT_ROWS = 30
+
+
+def _dur_by_ingredient(client: DataClient, kind: str, ingredient: str) -> list[dict]:
+    """성분 기준 DUR 조회.
+
+    2026-12-01 실제 호출로 확인한 것:
+    - DUR 품목 목록의 제품명은 '페니라민정(클로르페니라민말레산염)'처럼 성분이 괄호 안에 붙고,
+      itemName 은 제품명 일부만 맞아도 찾는다.
+    - 판콜에이내복액 같은 복합 일반약은 노인주의 품목 목록에 없다(품목기준코드로도 0건).
+    그래서 사려는 약의 각 성분을 한글 이름으로 검색하고, 그 성분 행만 골라 성분 단위로 판단한다.
+    """
+    ko = medicine.KO_INGREDIENTS.get(medicine.base_name(ingredient)) or (None if ingredient.isascii() else ingredient)
+    if not ko:
+        return []
+    key = medicine.base_name(ko)
+    rows = datagokr.dur(client, kind, ko, rows=DUR_INGREDIENT_ROWS)
+    return [r for r in rows if medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or "") == key]
+
+
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | None = None, members: list[dict] | None = None,
                    as_of: str | None = None) -> dict:
@@ -306,21 +326,49 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 msg = f"병용금기: {r.get('INGR_KOR_NAME', '')} + {r.get('MIXTURE_INGR_KOR_NAME', '')}. {medicine.short(r.get('PROHBT_CONTENT', ''))}"
                 rep.add("위험", who_name, "병용금기", msg, "식약처 DUR 병용금기")
                 findings.append(msg)
+        # 노인주의(65세 이상) · 특정연령대금기(19세 미만): 제품 기준으로 먼저, 없으면 성분 기준으로
+        age_checks = []
         if who and who.get("age", 0) >= 65:
-            for r in datagokr.dur(client, "노인주의", otc_name)[:3]:
-                msg = f"노인주의 성분 {r.get('INGR_NAME') or r.get('INGR_KOR_NAME', '')}: {medicine.short(r.get('PROHBT_CONTENT', ''))}"
-                rep.add("할 일", who_name, "노인주의", msg, "식약처 DUR 노인주의")
-                findings.append(msg)
+            age_checks.append(("노인주의", "할 일", "DUR 노인주의 성분"))
         if who and who.get("age", 30) < 19:
-            for r in datagokr.dur(client, "특정연령대금기", otc_name)[:3]:
-                msg = f"연령금기: {medicine.short(r.get('PROHBT_CONTENT', ''))}"
-                rep.add("위험", who_name, "연령금기", msg, "식약처 DUR 특정연령대금기")
+            age_checks.append(("특정연령대금기", "위험", "DUR 특정연령대 금기 성분"))
+        for kind, level, label in age_checks:
+            flagged: dict[str, str] = {}  # 성분(기본형) → 주의 내용
+            for r in datagokr.dur(client, kind, otc_name)[:3]:
+                flagged.setdefault(medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or ""),
+                                   medicine.short(r.get("PROHBT_CONTENT") or ""))
+            for ing in otc_ing:
+                hits = _dur_by_ingredient(client, kind, ing)
+                if hits:
+                    flagged.setdefault(medicine.base_name(medicine.display_name(ing)),
+                                       medicine.short(hits[0].get("PROHBT_CONTENT") or ""))
+            for ing, content in sorted(flagged.items()):
+                if not ing:
+                    continue
+                msg = f"‘{otc_name}’에 든 {medicine.topic_particle(ing)} {label}이에요." + (f" {content}" if content else "")
+                rep.add(level, who_name, kind, msg, f"식약처 DUR {kind}")
                 findings.append(msg)
+
+        # 효능군 중복: 제품 기준 + 성분 기준(같은 성분은 위 (1)에서 이미 알렸으므로 다른 성분끼리만)
+        def effects_of(ing: str) -> set[str]:
+            return {r.get("EFFECT_NAME") for r in _dur_by_ingredient(client, "효능군중복", ing) if r.get("EFFECT_NAME")}
+
         otc_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", otc_name) if r.get("EFFECT_NAME")}
-        for rx in rx_info:
+        otc_ing_eff = {ing: effects_of(ing) for ing in otc_ing}
+        for rx, info in rx_info.items():
+            pairs: dict[str, str] = {}
             rx_eff = {r.get("EFFECT_NAME") for r in datagokr.dur(client, "효능군중복", rx) if r.get("EFFECT_NAME")}
-            for eff in sorted(otc_eff & rx_eff):
-                msg = f"‘{otc_name}’과(와) ‘{rx}’는 같은 효능군({eff})이에요."
+            for eff in otc_eff & rx_eff:
+                pairs.setdefault(eff, "")
+            for ri in info["ingredients"]:
+                r_eff = effects_of(ri)
+                for oi, o_eff in otc_ing_eff.items():
+                    if medicine.base_name(oi) == medicine.base_name(ri):
+                        continue
+                    for eff in o_eff & r_eff:
+                        pairs.setdefault(eff, f"{medicine.display_name(oi)}·{medicine.display_name(ri)}")
+            for eff, why in sorted(pairs.items()):
+                msg = f"‘{otc_name}’과(와) ‘{rx}’는 같은 효능군({eff})이에요." + (f" ({why})" if why else "")
                 rep.add("할 일", who_name, "효능군 중복", msg, "식약처 DUR 효능군중복")
                 findings.append(msg)
     except DataUnavailable as e:
