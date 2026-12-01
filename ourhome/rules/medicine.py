@@ -13,7 +13,8 @@ INGREDIENT_FIELDS = ("MAIN_ITEM_INGR", "ITEM_INGR_NAME", "MAIN_INGR", "INGR_NAME
 SALT_SUFFIXES = ("염산염", "말레산염", "황산염", "나트륨", "칼륨", "수화물", "무수물", "베실산염", "칼슘")
 # 허가정보 08 버전은 성분을 영어로 준다(2026-12-01 확인: "Tramadol Hydrochloride")
 EN_SALT_SUFFIXES = ("hydrochloride", "hcl", "maleate", "citrate", "sulfate", "sodium", "potassium", "hydrate",
-                    "besylate", "calcium", "bitartrate", "tartrate", "mesylate", "phosphate", "acetate")
+                    "besylate", "besilate", "calcium", "bitartrate", "tartrate", "mesylate", "phosphate", "acetate",
+                    "hydrobromide", "fumarate", "succinate")
 EN_PREFIXES = ("anhydrous", "dl-", "d-", "l-")
 
 
@@ -249,9 +250,36 @@ def topic_particle(word: str) -> str:
     return word + josa(word, "은/는")
 
 
+@lru_cache(maxsize=1)
+def _dur_ingredients() -> dict[str, str]:
+    """DUR 목록에서 모은 영어 성분(기본형) → 한글 성분. data/dur_ingredients.json 이 없으면 빈 표."""
+    try:
+        data = json.loads((config.DATA_DIR / "dur_ingredients.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {base_name(k): v for k, v in (data.get("map") or {}).items() if k and v}
+
+
+def korean_ingredient(ingredient: str) -> str | None:
+    """허가정보의 영어 성분('Pseudoephedrine Hydrochloride') → 한글 성분('슈도에페드린'). 한글이면 그대로."""
+    if not ingredient:
+        return None
+    if not ingredient.isascii():
+        return ingredient
+    key = base_name(ingredient)
+    return KO_INGREDIENTS.get(key) or _dur_ingredients().get(key)
+
+
 def display_name(ingredient: str) -> str:
-    """화면용 성분 이름: 표에 있으면 한글, 없으면 받은 그대로."""
-    return KO_INGREDIENTS.get(base_name(ingredient), ingredient)
+    """화면용 성분 이름: 한글 이름을 알면 한글, 모르면 받은 그대로."""
+    return korean_ingredient(ingredient) or ingredient
+
+
+def product_key(item_name: str) -> str:
+    """DUR 검색용 제품명: 허가 제품명 끝의 괄호(성분·수출명)를 뗀다.
+    '노바스크정5밀리그람(암로디핀베실산염)' → '노바스크정5밀리그람'. DUR 은 제품명 일부로도 찾는다."""
+    short = re.sub(r"\s*\(.*\)\s*$", "", item_name or "").strip()
+    return short or (item_name or "").strip()
 
 
 def ingredients_of(rows: list[dict]) -> list[str]:
