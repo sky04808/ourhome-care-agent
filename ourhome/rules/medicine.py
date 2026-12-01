@@ -87,11 +87,33 @@ def ingredients_of(rows: list[dict]) -> list[str]:
     return []
 
 
+def normalize_drug_name(name: str) -> str:
+    """제품명 비교용: 공백·괄호 속 성분을 빼고 '밀리그람/mg' 표기를 '밀리그램'으로 맞춘다.
+    (2026-12-01 실제 확인: 허가정보에는 '노바스크정5밀리그람'처럼 '밀리그람'으로 등록된 약이 많다)"""
+    n = re.sub(r"\([^()]*\)", "", name or "").replace(" ", "")
+    n = n.replace("밀리그람", "밀리그램").replace("마이크로그람", "마이크로그램")
+    n = re.sub(r"(?i)(?<=\d)mg", "밀리그램", n)
+    return n
+
+
+def search_variants(name: str) -> list[str]:
+    """허가정보 검색어 후보: 그대로 → 밀리그램/밀리그람 바꾼 것 → 용량 앞 제품명(예: 노바스크정)."""
+    out = [name.strip()]
+    if "밀리그램" in name:
+        out.append(name.replace("밀리그램", "밀리그람"))
+    elif "밀리그람" in name:
+        out.append(name.replace("밀리그람", "밀리그램"))
+    stem = re.match(r"^\D+", name.strip())
+    if stem and stem.group(0) != name.strip() and len(stem.group(0)) >= 2:
+        out.append(stem.group(0))
+    return list(dict.fromkeys(out))
+
+
 def best_match(rows: list[dict], name: str, field: str = "ITEM_NAME") -> dict | None:
     """이름이 가장 잘 맞는 품목 하나(정확히 같음 > 앞부분 같음 > 포함). 순서를 고정해 결과를 재현한다."""
-    key = name.replace(" ", "")
+    key = normalize_drug_name(name)
     def norm(r):
-        return (r.get(field) or r.get(field.lower()) or r.get("itemName") or "").replace(" ", "")
+        return normalize_drug_name(r.get(field) or r.get(field.lower()) or r.get("itemName") or "")
     ranked = sorted(rows, key=lambda r: (
         0 if norm(r) == key else 1 if norm(r).startswith(key) else 2 if key in norm(r) else 3,
         len(norm(r)), norm(r)))

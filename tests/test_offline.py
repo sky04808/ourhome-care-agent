@@ -127,6 +127,36 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(welfare.fits_target(open_all, grandma, fam3))
         self.assertTrue(welfare.fits_target(disabled_only, kid, fam4))
 
+    def test_drug_name_variants(self):
+        self.assertEqual(medicine.normalize_drug_name("노바스크정5밀리그람(암로디핀베실산염)"),
+                         medicine.normalize_drug_name("노바스크정 5밀리그램"))
+        self.assertEqual(medicine.search_variants("노바스크정5밀리그램"),
+                         ["노바스크정5밀리그램", "노바스크정5밀리그람", "노바스크정"])
+
+    def test_welfare_name_and_family_rules(self):
+        dad, mom, son = {"name": "아빠", "age": 43}, {"name": "엄마", "age": 41}, {"name": "아들", "age": 9}
+        fam = {"household": []}
+        women = {"servNm": "여성취(창)업지원사업"}
+        dads = {"servNm": "강남구 아빠 육아휴직장려금 지원사업"}
+        pregnant = {"servNm": "철분제,엽산제 구매(임산부 및 영유아관리)"}
+        self.assertFalse(welfare.fits(women, dad, fam))
+        self.assertTrue(welfare.fits(women, mom, fam))
+        self.assertTrue(welfare.fits(dads, dad, fam))
+        self.assertFalse(welfare.fits(dads, son, fam))
+        self.assertFalse(welfare.fits(pregnant, mom, fam))
+        fam4 = {"household": ["장애인"]}
+        pension = {"servNm": "장애인연금", "servDgst": "중증장애인에게 연금", "trgterIndvdlArray": "장애인,저소득"}
+        family_care = {"servNm": "발달장애인 부모상담 지원", "servDgst": "부모의 심리 안정", "trgterIndvdlArray": "장애인"}
+        self.assertFalse(welfare.fits(pension, mom, fam4))
+        self.assertTrue(welfare.fits(family_care, mom, fam4))
+        self.assertTrue(welfare.fits(pension, {"name": "아이", "age": 10, "household": ["발달장애"]}, fam4))
+        self.assertIsNone(welfare.target_code(mom, fam4))
+
+    def test_welfare_rank_income_last(self):
+        rows = [{"servId": "A", "servNm": "생계급여", "inqNum": "900", "trgterIndvdlArray": "저소득"},
+                {"servId": "B", "servNm": "기초연금", "inqNum": "100", "trgterIndvdlArray": ""}]
+        self.assertEqual([r["servId"] for r in welfare.rank(rows)], ["B", "A"])
+
     def test_welfare_new_window(self):
         self.assertTrue(welfare.is_new("20261201", "2026-12-08"))
         self.assertTrue(welfare.is_new("20261208", "2026-12-08"))
@@ -315,6 +345,9 @@ class ScenarioTests(Base):
         grandma["medicines"].append({"name": "없는약정", "times": ["아침"]})
         r = tools.check_medicine(member_name="할머니", family_id=3, members=members)
         self.assertTrue(any("‘없는약정’은 찾을 수 없는 약" in t for t in self.texts(r)))
+        # 가족 데이터의 '밀리그램' 표기와 허가정보의 '밀리그람' 표기가 달라도 찾아야 한다
+        self.assertFalse(any("노바스크" in t and "찾을 수 없는" in t for t in self.texts(r)))
+        self.assertFalse(any("아스피린" in t and "찾을 수 없는" in t for t in self.texts(r)))
 
         xmas = tools.check_school_meal("2026-12-25", 3, family3_with_school(), member_name="아들")
         self.assertIn("기독탄신일 공휴일이라 급식이 없어요.", self.texts(xmas, "급식"))

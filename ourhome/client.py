@@ -20,6 +20,8 @@ import requests
 from . import config
 
 SECRET_PARAMS = {"serviceKey", "KEY"}
+# 복지 API는 8초 안에 답하지 않는 경우가 있었다(2026-12-01 종로구 ReadTimeout)
+HTTP_TIMEOUT = 15
 
 
 class DataUnavailable(Exception):
@@ -47,7 +49,7 @@ def _http_get(url: str, params: dict) -> str:
     last_err: Exception | None = None
     for attempt in range(2):
         try:
-            r = requests.get(url, params=params, timeout=8)
+            r = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
             r.raise_for_status()
             r.encoding = r.encoding or "utf-8"
             return r.text

@@ -26,10 +26,11 @@ def _dgk_flat(items):
 PERMIT = {
     "판콜에이": "Acetaminophen/Anhydrous Caffeine/Chlorpheniramine Maleate/Guaifenesin/Pentoxyverine Citrate/Phenylephrine Hydrochloride",
     "울트라셋이알서방정": "Acetaminophen/Acetaminophen/Tramadol Hydrochloride/Tramadol Hydrochloride",
-    "노바스크정5밀리그램": "Amlodipine Besylate",
+    # 실제 허가정보처럼 '밀리그람' 표기·괄호 성분이 붙은 이름으로 등록(가족 데이터는 '밀리그램'으로 적혀 있음)
+    "노바스크정5밀리그람(암로디핀베실산염)": "Amlodipine Besylate",
     "다이아벡스정500밀리그램": "Metformin Hydrochloride",
     "리피토정10밀리그램": "Atorvastatin Calcium Hydrate",
-    "아스피린프로텍트정100밀리그램": "Aspirin",
+    "아스피린프로텍트정100밀리그람": "Aspirin",
 }
 
 
@@ -113,8 +114,9 @@ def fake_fetch(url: str, params: dict) -> str:
     if "LcgvWelfarelist" in url:
         return ("<wantedList><resultCode>0</resultCode>"
                 "<servList><servId>SGG001</servId><servNm>장애아동 돌봄 바우처</servNm><servDgst>돌봄 서비스 이용권</servDgst>"
+                "<lastModYmd>20261205</lastModYmd><trgterIndvdlNmArray>장애인</trgterIndvdlNmArray>"
                 "<ctpvNm>서울특별시</ctpvNm><sggNm>종로구</sggNm><inqNum>50</inqNum></servList>"
-                "<servList><servId>SGG002</servId><servNm>오래된 지원</servNm><servDgst>예전 사업</servDgst>"
+                "<servList><servId>SGG002</servId><servNm>오래된 지원</servNm><servDgst>예전 사업</servDgst><lastModYmd>20250101</lastModYmd>"
                 "<inqNum>80</inqNum></servList></wantedList>")
     if "LcgvWelfaredetailed" in url:
         sid = p.get("servId")
