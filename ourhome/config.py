@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,12 +75,18 @@ def parse_date(value: str | None) -> str:
     """'2026-12-08', '20261208', '2026.12.08' 등을 'YYYY-MM-DD' 로 맞춘다. 비어 있으면 오늘."""
     if not value:
         return today_kst()
-    digits = "".join(ch for ch in value if ch.isdigit())
     hint = f"날짜를 알 수 없어요: {value}. 2026-12-08 처럼 연-월-일로 알려 주세요."
-    if len(digits) != 8:
-        raise ValueError(hint)
+    # '2026-12-8', '2026. 1. 5.'처럼 월·일이 한 자리여도 받는다
+    parts = re.findall(r"\d+", value)
+    if len(parts) == 3 and len(parts[0]) == 4 and all(1 <= len(p) <= 2 for p in parts[1:]):
+        y, mo, da = (int(p) for p in parts)
+    else:
+        digits = "".join(parts)
+        if len(digits) != 8:
+            raise ValueError(hint)
+        y, mo, da = int(digits[:4]), int(digits[4:6]), int(digits[6:])
     try:
-        d = dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+        d = dt.date(y, mo, da)
     except ValueError as e:  # 13월, 45일 같은 없는 날짜
         raise ValueError(hint) from e
     return d.isoformat()

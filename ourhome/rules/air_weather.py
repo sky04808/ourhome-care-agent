@@ -1,6 +1,8 @@
 """공기·날씨 판정 규칙. 등급은 환경부 통합대기 기준 구간으로 직접 계산한다."""
 from __future__ import annotations
 
+import datetime as dt
+
 GRADES = ["좋음", "보통", "나쁨", "매우나쁨"]
 # 상한값(이하이면 그 등급). 환경부 미세먼지 예보 등급 기준(㎍/㎥)
 PM10_CUTS = [30, 80, 150]
@@ -22,15 +24,24 @@ def _num(v) -> float | None:
         return None
 
 
+def _data_time(text: str) -> dt.datetime | None:
+    """에어코리아 dataTime. 자정 값은 '2026-12-01 24:00'(= 12-02 00:00)으로 온다."""
+    try:
+        day, hm = text.strip().split(" ")
+        h, m = (int(x) for x in hm.split(":"))
+        return dt.datetime.fromisoformat(day) + dt.timedelta(hours=h, minutes=m)
+    except (ValueError, AttributeError):
+        return None
+
+
 def pick_morning(rows: list[dict], date_iso: str, hour: int) -> dict | None:
-    """기준일 hour시 측정값. 없으면 그 시각 이전 가장 가까운 값."""
-    target = f"{date_iso} {hour:02d}:00"
-    usable = [r for r in rows if r.get("dataTime") and r["dataTime"] <= target
-              and r["dataTime"][:10] == date_iso]
+    """기준일 hour시 측정값. 없으면 그 시각 이전 가장 가까운 값(그날 0시 값까지)."""
+    target = dt.datetime.fromisoformat(date_iso) + dt.timedelta(hours=hour)
+    start = dt.datetime.fromisoformat(date_iso)
+    usable = [(t, r) for r in rows if (t := _data_time(r.get("dataTime") or "")) and start <= t <= target]
     if not usable:
         return None
-    exact = [r for r in usable if r["dataTime"] == target]
-    return exact[0] if exact else max(usable, key=lambda r: r["dataTime"])
+    return max(usable, key=lambda x: x[0])[1]
 
 
 def base_grade(row: dict) -> dict | None:

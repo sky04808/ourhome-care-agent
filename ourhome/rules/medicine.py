@@ -112,6 +112,8 @@ def search_variants(name: str) -> list[str]:
 def best_match(rows: list[dict], name: str, field: str = "ITEM_NAME") -> dict | None:
     """이름이 가장 잘 맞는 품목 하나(정확히 같음 > 앞부분 같음 > 포함). 순서를 고정해 결과를 재현한다."""
     key = normalize_drug_name(name)
+    if not key:  # 빈 이름은 어떤 약과도 '포함' 관계가 되어 엉뚱한 약을 고르게 된다
+        return None
     def norm(r):
         return normalize_drug_name(r.get(field) or r.get(field.lower()) or r.get("itemName") or "")
     ranked = sorted(rows, key=lambda r: (
