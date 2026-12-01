@@ -148,7 +148,7 @@ def easy_drug(client: DataClient, name: str) -> list[dict]:
 
 def drug_permit(client: DataClient, name: str) -> list[dict]:
     text = client.get("mfds", config.DRUG_PERMIT, {
-        **_key(), "type": "json", "numOfRows": 20, "pageNo": 1, "item_name": name,
+        **_key(), "type": "json", "numOfRows": 100, "pageNo": 1, "item_name": name,  # 상표만 물으면 20건을 넘는 일이 많다
     }, check=lambda t: _json_items(t, "식약처 허가정보"))
     return _json_items(text, "식약처 허가정보")
 
