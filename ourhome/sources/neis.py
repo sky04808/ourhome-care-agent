@@ -18,10 +18,12 @@ def _parse(service: str, text: str) -> list[dict]:
         raise DataUnavailable("NEIS", "응답 형식 오류")
     if service not in data:
         result = data.get("RESULT") if isinstance(data.get("RESULT"), dict) else {}
-        if result.get("CODE") == NO_DATA:
+        code = result.get("CODE") if isinstance(result.get("CODE"), str) else ""
+        msg = result.get("MESSAGE") if isinstance(result.get("MESSAGE"), str) else ""
+        if code == NO_DATA or "데이터가 없습니다" in msg:
             return []
-        msg = result.get("MESSAGE", "알 수 없는 오류")
-        raise DataUnavailable("NEIS", f"{msg} ({result.get('CODE', '?')})")
+        msg = msg.strip() or "알 수 없는 오류"
+        raise DataUnavailable("NEIS", f"{msg} ({code})" if code.strip() else msg)
     rows: list[dict] = []
     parts = data[service] if isinstance(data[service], list) else []
     for part in parts:

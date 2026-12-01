@@ -46,8 +46,11 @@ def _json_items(text: str, source: str) -> list[dict]:
         raise DataUnavailable(source, "응답 형식 오류")
     header = root.get("header") if isinstance(root.get("header"), dict) else {}
     code = header.get("resultCode")
+    if isinstance(code, (dict, list)):
+        raise DataUnavailable(source, "응답 형식 오류")
     code = None if code is None else str(code)  # 기관에 따라 숫자 0 으로 오기도 한다
-    msg = str(header.get("resultMsg") or "")
+    msg = header.get("resultMsg")
+    msg = msg.strip() if isinstance(msg, str) else ""
     if code not in OK_CODES:
         if _no_data(code, msg):
             return []
