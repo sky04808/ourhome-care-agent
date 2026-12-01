@@ -158,16 +158,22 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                 continue
         # 학교 이름을 함께 보여 줘야 어느 학교 결과인지 안다('옥계중' 검색 → '옥계중학교')
         school = sch.get("name") or "학교"
+        schedule_ok = True
         try:
             events = neis.schedule(client, sch["atpt"], sch["code"], date)
         except DataUnavailable as e:
-            events = []
+            events, schedule_ok = [], False
             rep.fail(e, "학사일정")
         closed = [e for e in events if e.get("SBTR_DD_SC_NM") == "휴업일" or "방학" in (e.get("EVENT_NM") or "")]
+        shown = 0
         for e in events:
             name = (e.get("EVENT_NM") or "").strip()
             if name and name != "해당없음":
                 rep.add("참고", m["name"], "학사일정", f"{school}: 오늘 학교 일정은 {name}", "NEIS 학사일정", school=school)
+                shown += 1
+        if schedule_ok and not shown:  # 줄이 없으면 오류로 오해할 수 있어 '없음'도 알린다
+            rep.add("참고", m["name"], "학사일정", f"{school}: 오늘 NEIS에 올라온 학교 일정은 없어요.", "NEIS 학사일정",
+                    school=school)
         if closed:
             why = (closed[0].get("EVENT_NM") or "").strip() or "휴업일"
             rep.add("참고", m["name"], "급식", f"{school}: 오늘은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정",

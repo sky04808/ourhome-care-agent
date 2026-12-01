@@ -747,3 +747,10 @@ class WelfareGumiTests(unittest.TestCase):
         svc = {"servNm": "구미시 예방접종(대상포진) 지원사업"}
         self.assertFalse(welfare.fits_age(svc, {"age": 38}))
         self.assertTrue(welfare.fits_age(svc, {"age": 78}))
+
+
+class ScheduleLineTests(Base):
+    def test_no_schedule_is_said_not_hidden(self):
+        m = [{"name": "아들", "age": 9, "school": SCHOOL}]
+        r = tools.check_school_meal(as_of="2026-12-08", members=m)
+        self.assertIn("테스트초등학교: 오늘 NEIS에 올라온 학교 일정은 없어요.", self.texts(r, "학사일정"))
