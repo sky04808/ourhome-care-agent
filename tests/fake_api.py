@@ -81,7 +81,10 @@ def fake_fetch(url: str, params: dict) -> str:
                 "DDISH_NM": "현미밥 <br/>쇠고기미역국 (5.6.16.)<br/>땅콩멸치볶음 (4.5.13.)<br/>배추김치 (9.)<br/>우유 (2.)"}])
         return _neis("mealServiceDietInfo", [])
     if "SchoolSchedule" in url:
-        return _neis("SchoolSchedule", [])
+        # 실제 모양(2026-12-02 구미 옥계중): 12/29 방학식, 12/30 겨울방학
+        events = {"20261229": [{"AA_YMD": "20261229", "EVENT_NM": "방학식", "SBTR_DD_SC_NM": "해당없음"}],
+                  "20261230": [{"AA_YMD": "20261230", "EVENT_NM": "겨울방학", "SBTR_DD_SC_NM": "휴업일"}]}
+        return _neis("SchoolSchedule", events.get(p.get("AA_YMD"), []))
     if "getRestDeInfo" in url:
         if p.get("solMonth") == "12":
             return _dgk({"item": {"dateKind": "01", "dateName": "기독탄신일", "isHoliday": "Y", "locdate": 20261225}})

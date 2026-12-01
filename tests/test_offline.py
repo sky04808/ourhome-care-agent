@@ -754,3 +754,13 @@ class ScheduleLineTests(Base):
         m = [{"name": "아들", "age": 9, "school": SCHOOL}]
         r = tools.check_school_meal(as_of="2026-12-08", members=m)
         self.assertIn("테스트초등학교: 오늘 NEIS에 올라온 학교 일정은 없어요.", self.texts(r, "학사일정"))
+
+
+class VacationDayTests(Base):
+    def test_vacation_ceremony_is_a_school_day(self):
+        m = [{"name": "아들", "age": 9, "school": SCHOOL}]
+        r = tools.check_school_meal(as_of="2026-12-29", members=m)
+        self.assertFalse(any("급식이 없어요" in t for t in self.texts(r, "급식")))
+        self.assertIn("테스트초등학교: 오늘 학교 일정은 방학식", self.texts(r, "학사일정"))
+        r = tools.check_school_meal(as_of="2026-12-30", members=m)
+        self.assertIn("테스트초등학교: 오늘은 겨울방학이라 급식이 없어요.", self.texts(r, "급식"))
