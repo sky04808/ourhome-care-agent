@@ -55,7 +55,14 @@ def _http_get(url: str, params: dict) -> str:
             last_err = e
             time.sleep(0.5 * (attempt + 1))
     resp = getattr(last_err, "response", None)
-    detail = f"HTTP {resp.status_code}" if resp is not None else type(last_err).__name__
+    if resp is not None:
+        body = " ".join((resp.text or "").split())
+        for k in SECRET_PARAMS:  # 응답에 키가 되돌아오는 경우를 대비해 가린다
+            if params.get(k):
+                body = body.replace(str(params[k]), "***")
+        detail = f"HTTP {resp.status_code}" + (f": {body[:150]}" if body else "")
+    else:
+        detail = type(last_err).__name__
     raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")
 
 

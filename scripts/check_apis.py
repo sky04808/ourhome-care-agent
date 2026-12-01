@@ -39,13 +39,33 @@ def _lunch(c: DataClient, d: str) -> list[dict]:
     return [row] if row else []
 
 
-def _local(c: DataClient) -> list[dict]:
-    return datagokr.welfare_local(c, "서울특별시", GU, "006", None, 78)
+# 지자체 복지는 조건을 하나씩 더해 가며 불러, 어떤 조건에서 결과가 사라지는지 본다
+LOCAL_VARIANTS = {
+    "조건 없음": (None, None),
+    "노년": ("006", None),
+    "노년 78세": ("006", 78),
+}
+
+
+def _local(c: DataClient, variant: str) -> list[dict]:
+    life, age = LOCAL_VARIANTS[variant]
+    return datagokr.welfare_local(c, "서울특별시", GU, life, None, age)
 
 
 def _local_detail(c: DataClient) -> list[dict]:
-    rows = _local(c)
-    return [datagokr.welfare_local_detail(c, rows[0]["servId"])] if rows else []
+    for v in LOCAL_VARIANTS:
+        rows = _local(c, v)
+        if rows:
+            return [datagokr.welfare_local_detail(c, rows[0]["servId"])]
+    return []
+
+
+def _otc_full_name(c: DataClient) -> str:
+    """e약은요에서 찾은 정식 제품명(예: 판콜에이내복액). DUR가 제품명을 정확히 일치로 찾는지 보려고 쓴다."""
+    hit = medicine.best_match(datagokr.easy_drug(c, OTC), OTC, "itemName")
+    if not hit:
+        raise DataUnavailable("식약처 e약은요", f"'{OTC}' 정식 제품명을 못 찾음")
+    return hit.get("itemName", OTC)
 
 
 def _note_air(rows):
@@ -79,7 +99,8 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
     (f"식약처 허가정보({RX})", lambda c, d: datagokr.drug_permit(c, RX),
      ["ITEM_NAME", medicine.INGREDIENT_FIELDS],
      lambda r: ", ".join(medicine.ingredients_of(r[:1]))),
-    (f"식약처 e약은요({OTC})", lambda c, d: datagokr.easy_drug(c, OTC), ["itemName"], None),
+    (f"식약처 e약은요({OTC})", lambda c, d: datagokr.easy_drug(c, OTC), ["itemName"],
+     lambda r: "제품명: " + ", ".join(x.get("itemName", "") for x in r[:5])),
     (f"DUR 병용금기({OTC})", lambda c, d: datagokr.dur(c, "병용금기", OTC),
      ["MIXTURE_ITEM_NAME", "MIXTURE_INGR_KOR_NAME", "INGR_KOR_NAME", "PROHBT_CONTENT"], None),
     (f"DUR 노인주의({OTC})", lambda c, d: datagokr.dur(c, "노인주의", OTC),
@@ -87,10 +108,18 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
     (f"DUR 특정연령대금기({OTC})", lambda c, d: datagokr.dur(c, "특정연령대금기", OTC), ["PROHBT_CONTENT"], None),
     (f"DUR 효능군중복({OTC})", lambda c, d: datagokr.dur(c, "효능군중복", OTC), ["EFFECT_NAME"],
      lambda r: ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
+    # 아래 두 줄은 DUR가 제품명을 '일부만 맞아도' 찾는지, '정확히 같아야' 찾는지 가려내려는 것
+    ("DUR 노인주의(e약은요 정식 제품명)", lambda c, d: datagokr.dur(c, "노인주의", _otc_full_name(c)),
+     [("INGR_NAME", "INGR_KOR_NAME"), "PROHBT_CONTENT"],
+     lambda r: str(r[0].get("ITEM_NAME", ""))),
+    ("DUR 효능군중복(노바스크정5밀리그램)", lambda c, d: datagokr.dur(c, "효능군중복", "노바스크정5밀리그램"),
+     ["EFFECT_NAME"],
+     lambda r: f"{r[0].get('ITEM_NAME', '')} · " + ", ".join(sorted({x.get("EFFECT_NAME", "") for x in r}))),
     ("복지 중앙부처(노년 78세)", lambda c, d: datagokr.welfare_central(c, "006", None, 78),
      ["servId", "servNm", "servDgst", "inqNum", "jurMnofNm", "onapPsbltYn", "servDtlLink"], None),
-    (f"복지 지자체({GU}, 노년)", lambda c, d: _local(c),
-     ["servId", "servNm", "servDgst", "inqNum"], None),
+    *[(f"복지 지자체({GU}, {v})", (lambda v: lambda c, d: _local(c, v))(v),
+       ["servId", "servNm", "servDgst", "inqNum"],
+       lambda r: ", ".join(x.get("servNm", "") for x in r[:3])) for v in LOCAL_VARIANTS],
     ("복지 지자체 상세", lambda c, d: _local_detail(c),
      ["lastModYmd", "enfcBgngYmd", "enfcEndYmd", "aplyMtdCn"], None),
     ("특일 정보(12월)", lambda c, d: datagokr.holidays(c, 2026, 12), ["locdate", "isHoliday", "dateName"],

@@ -74,7 +74,8 @@ KMA_VILAGE_FCST = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/get
 KMA_WARNING_STATUS = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getPwnStatus"
 DUR_BASE = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
 EASY_DRUG = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList"
-DRUG_PERMIT = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService06/getDrugPrdtPrmsnInq06"
+# 2026-12-01 실제 호출: 06 은 HTTP 400. 공공데이터포털 안내 기준 현재 버전은 08
+DRUG_PERMIT = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08/getDrugPrdtPrmsnInq08"
 WELFARE_CENTRAL_LIST = "https://apis.data.go.kr/B554287/NationalWelfareInformationsV001/NationalWelfarelistV001"
 WELFARE_CENTRAL_DETAIL = "https://apis.data.go.kr/B554287/NationalWelfareInformationsV001/NationalWelfaredetailedV001"
 WELFARE_LOCAL_LIST = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist"

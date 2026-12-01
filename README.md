@@ -75,9 +75,9 @@ API마다 `[OK ]`(정상), `[?? ]`(코드가 쓰는 항목 이름이 응답에 �
 
 ## 확인 필요 (TODO-VERIFY)
 API 키를 받은 뒤 기술문서와 실제 응답으로 한 번씩 확인합니다.
-- [ ] 식약처 허가정보 API 버전(`DrugPrdtPrmsnInfoService06`)과 주성분 항목 이름
-- [ ] DUR 응답 항목 이름(`MIXTURE_ITEM_NAME`, `PROHBT_CONTENT`, `EFFECT_NAME` 등)
-- [ ] 기상청 특보현황(`getPwnStatus`)의 `t6` 문구 형식
+- [ ] 식약처 허가정보 주성분 항목 이름 (버전은 2026-12-01 실제 호출로 06 → `DrugPrdtPrmsnInfoService08`로 바꿈)
+- [ ] DUR 응답 항목 이름(`MIXTURE_ITEM_NAME`, `PROHBT_CONTENT`, `EFFECT_NAME` 등)과 제품명 검색 방식(일부 일치/정확히 일치)
+- [x] 기상청 특보현황(`getPwnStatus`)의 `t6` 문구 형식: "o 풍랑주의보 : 지역, 지역" 꼴 확인(2026-12-01)
 - [ ] 복지 코드표(lifeArray, trgterIndvdlArray 코드값)와 상세조회 항목(`lastModYmd`, `aplyMtdCn`)
 - [ ] 테스트 가족 지역의 기상청 격자(nx, ny)
 - [ ] 판콜에이 주성분에 아세트아미노펜이 있는지
