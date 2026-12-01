@@ -11,6 +11,7 @@ import datetime as dt
 from typing import Any
 
 from . import config, families
+from .korean import josa
 from .client import DataClient, DataUnavailable
 from .rules import air_weather as aw
 from .rules import allergy, medicine, welfare
@@ -94,7 +95,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             for h in hits:
                 names = "·".join(h["allergens"])
                 rep.add("위험", m["name"], "식단(붙여넣기)",
-                        f"‘{h['dish']}’에 {names}이(가) 들어갈 수 있어요. 선생님께 재료를 확인해 주세요.",
+                        f"‘{h['dish']}’에 {names}{josa(names, '이/가')} 들어갈 수 있어요. 선생님께 재료를 확인해 주세요.",
                         "식단표 + 식약처 알레르기 표시 대상 재료 사전", allergens=h["allergens"])
             if clear:
                 rep.add("참고", m["name"], "식단(붙여넣기)",
@@ -154,7 +155,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             hits = allergy.school_meal_hits(dishes, m["allergies"])
             for h in hits:
                 rep.add("위험", m["name"], "급식 알레르기",
-                        f"오늘 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}이(가) 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
+                        f"오늘 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}{josa(h['allergens'][-1], '이/가')} 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
                         "NEIS 급식식단정보(알레르기 번호)", allergens=h["allergens"])
             if not hits:
                 rep.add("참고", m["name"], "급식 알레르기",
@@ -192,7 +193,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
                     lv, eg, t = aw.air_advice(g["grade"], True)
                     cond = "·".join(c for c in m.get("conditions", []) if c in aw.SENSITIVE)
                     rep.add(lv, m["name"], "대기질(질환 기준)",
-                            f"{cond}가 있어 한 단계 엄격하게 봤어요({aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
+                            f"{cond}{josa(cond, '이/가')} 있어 한 단계 엄격하게 봤어요({aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
                             src + " + 질환별 기준", grade=aw.GRADES[eg])
     except DataUnavailable as e:
         rep.fail(e, "미세먼지")
@@ -274,7 +275,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 hit, failed = None, True
             if hit is None and not failed:
                 rep.add("위험", m["name"], "복용 약 확인",
-                        f"‘{med['name']}’은(는) 찾을 수 없는 약이에요. 약 봉투에 적힌 이름을 다시 확인해 주세요.",
+                        f"‘{med['name']}’{josa(med['name'], '은/는')} 찾을 수 없는 약이에요. 약 봉투에 적힌 이름을 다시 확인해 주세요.",
                         "식약처 의약품 제품 허가정보")
                 continue
             if hit:
@@ -298,7 +299,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         rep.fail(e, "의약품")
         return rep.done()
     if permit is None and easy is None:
-        rep.add("위험", who_name, "사려는 약", f"‘{otc_name}’은(는) 찾을 수 없는 약이에요. 상자에 적힌 제품명을 다시 알려 주세요.",
+        rep.add("위험", who_name, "사려는 약", f"‘{otc_name}’{josa(otc_name, '은/는')} 찾을 수 없는 약이에요. 상자에 적힌 제품명을 다시 알려 주세요.",
                 "식약처 의약품 제품 허가정보·e약은요")
         return rep.done()
 
@@ -310,7 +311,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         common = medicine.overlapping(otc_ing, info["ingredients"])
         if common:
             names = ", ".join(medicine.display_name(c) for c in common)
-            msg = f"‘{otc_name}’과(와) 드시는 ‘{rx}’에 같은 성분({names})이 들어 있어요. 함께 드시면 같은 성분을 겹쳐 드시게 돼요."
+            msg = f"‘{otc_name}’{josa(otc_name, '과/와')} 드시는 ‘{rx}’에 같은 성분({names})이 들어 있어요. 함께 드시면 같은 성분을 겹쳐 드시게 돼요."
             rep.add("위험", who_name, "성분 중복", msg, "식약처 의약품 제품 허가정보(주성분)")
             findings.append(msg)
 
@@ -368,7 +369,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                     for eff in o_eff & r_eff:
                         pairs.setdefault(eff, f"{medicine.display_name(oi)}·{medicine.display_name(ri)}")
             for eff, why in sorted(pairs.items()):
-                msg = f"‘{otc_name}’과(와) ‘{rx}’는 같은 효능군({eff})이에요." + (f" ({why})" if why else "")
+                msg = f"‘{otc_name}’{josa(otc_name, '과/와')} ‘{rx}’{josa(rx, '은/는')} 같은 효능군({eff})이에요." + (f" ({why})" if why else "")
                 rep.add("할 일", who_name, "효능군 중복", msg, "식약처 DUR 효능군중복")
                 findings.append(msg)
     except DataUnavailable as e:
@@ -384,7 +385,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     rx_list = ", ".join(rx_info) or "없음"
     rep.extra["pharmacist_memo"] = (
         f"약사님께: {who_name}({who.get('age', '?') if who else '?'}세)이 복용 중인 처방약은 {rx_list}입니다. "
-        f"‘{otc_name}’을(를) 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
+        f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
         + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings else "공공데이터에서 찾은 주의 항목은 없었습니다.")
     )
     rep.extra["notice"] = "의료 판단이 아닌 주의 정보예요. 최종 결정은 약사·의사와 상의해 주세요."

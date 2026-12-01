@@ -107,6 +107,15 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(medicine.topic_particle("코데인"), "코데인은")
         self.assertEqual(medicine.topic_particle("카페"), "카페는")
 
+    def test_korean_particles(self):
+        from ourhome.korean import josa
+        self.assertEqual(josa("땅콩(4번)", "이/가"), "이")
+        self.assertEqual(josa("우유(2번)", "이/가"), "가")
+        self.assertEqual(josa("천식", "이/가"), "이")
+        self.assertEqual(josa("판콜에이", "과/와"), "와")
+        self.assertEqual(josa("울트라셋이알서방정", "은/는"), "은")
+        self.assertEqual(josa("Tylenol", "을/를"), "을(를)")
+
     def test_welfare_target_filter(self):
         disabled_only = {"servId": "A", "trgterIndvdlArray": "장애인,저소득"}
         income_only = {"servId": "B", "trgterIndvdlArray": "저소득"}
@@ -305,7 +314,7 @@ class ScenarioTests(Base):
         grandma = next(m for m in members if m["name"] == "할머니")
         grandma["medicines"].append({"name": "없는약정", "times": ["아침"]})
         r = tools.check_medicine(member_name="할머니", family_id=3, members=members)
-        self.assertTrue(any("‘없는약정’은(는) 찾을 수 없는 약" in t for t in self.texts(r)))
+        self.assertTrue(any("‘없는약정’은 찾을 수 없는 약" in t for t in self.texts(r)))
 
         xmas = tools.check_school_meal("2026-12-25", 3, family3_with_school(), member_name="아들")
         self.assertIn("기독탄신일 공휴일이라 급식이 없어요.", self.texts(xmas, "급식"))

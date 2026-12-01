@@ -53,7 +53,8 @@ python -m scripts.check_apis
 API마다 `[OK ]`(정상), `[?? ]`(코드가 쓰는 항목 이름이 응답에 없음), `[ERR]`(호출 실패)를 한 줄씩 보여 주고, 항목 이름과 첫 줄 예시를 `api_check_report.json`에 저장합니다(키는 저장하지 않음, 커밋하지 않음).
 
 ## 기준일(2026-12-08) 저장 절차
-1. **학교 고르기** (12월 식단이 올라온 뒤): NEIS 급식 API는 학교 코드가 필수라서, 구 안의 학교를 하나씩 확인합니다. 찾은 학교의 `school` 값을 `data/test_families.json`에 넣습니다.
+1. **학교 고르기** (2026-12-01 완료, 12/7에 한 번 더 확인): NEIS 급식 API는 학교 코드가 필수라서, 구 안의 학교를 하나씩 확인합니다. 찾은 학교의 `school` 값을 `data/test_families.json`에 넣습니다.
+   - 가족 1: 서울공덕초등학교(7031114) · 가족 3: 서울학동초등학교(7091418, 12/8 땅콩소스참나물샐러드) · 가족 4: 서울경운학교(7010561)
    ```bash
    # 가족 3: 12/8 급식에 땅콩(4번)이 있는 강남구 초등학교
    python -m scripts.find_school --atpt B10 --gu 강남구 --date 2026-12-08 --allergen 4
@@ -69,8 +70,10 @@ API마다 `[OK ]`(정상), `[?? ]`(코드가 쓰는 항목 이름이 응답에 �
 3. **확인**: 저장본만으로 모든 호출이 끝나고, 두 번 실행해도 같은지 봅니다.
    ```bash
    python -m scripts.scenarios check
-   python -m scripts.scenarios show     # 기획서 기대 결과와 대조
+   python -m scripts.scenarios show     # 기획서 기대 결과와 대조(JSON)
+   python -m scripts.scenarios brief    # 사람이 읽기 쉬운 줄로
    ```
+   저장 전에도 `python -m scripts.scenarios brief --date 2026-12-01`처럼 오늘 날짜를 주면 실시간 데이터로 미리 볼 수 있습니다.
 4. `snapshots/`를 커밋하고 서버를 다시 배포합니다.
 
 ## 확인 필요 (TODO-VERIFY)
