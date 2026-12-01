@@ -238,9 +238,9 @@ class SnapshotTests(unittest.TestCase):
                 config.now_kst_hour = lambda h=hour: h
                 c = DataClient("2026-12-08", mode="live", fetcher=fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
                 datagokr.air_realtime(c, "강남구")
-                datagokr.kma_warning_status(c)  # 하루 한 번이면 되는 조회
+                datagokr.kma_warning_status(c)  # 특보도 하루 중 새로 발표되므로 시각별로
             self.assertEqual(sum("Mesure" in u for u in calls), 2)   # 9시 1번 + 14시 1번
-            self.assertEqual(sum("Pwn" in u for u in calls), 1)
+            self.assertEqual(sum("Pwn" in u for u in calls), 2)
             # 기준일 저장(record)은 시각 없이 저장해 재생 키가 바뀌지 않는다
             rec = DataClient("2026-12-08", mode="record", fetcher=fetch, snapshot_root=tmp / "s", cache_root=tmp / "c")
             datagokr.air_realtime(rec, "강남구")
@@ -593,3 +593,54 @@ class ServerTests(unittest.TestCase):
         from scripts import ping_server
         self.assertEqual(ping_server.health_url("https://a.example/mcp"), "https://a.example/health")
         self.assertEqual(ping_server.health_url("https://a.example/mcp/"), "https://a.example/health")
+
+
+class AuditFixTests(Base):
+    """2026-12-02 코드 점검에서 찾은 문제들."""
+
+    def test_allergy_with_suffix_still_matches(self):
+        # '땅콩 알레르기'로 넘겨도 땅콩으로 본다(전에는 '표시 메뉴가 없어요'라고 잘못 안심시킴)
+        m = [{"name": "아들", "age": 9, "school": SCHOOL, "allergies": ["땅콩 알레르기"]}]
+        r = tools.check_school_meal(as_of="2026-12-08", members=m)
+        self.assertTrue(any("땅콩멸치볶음" in t for t in self.texts(r, level="위험")))
+
+    def test_unknown_allergy_is_not_reported_as_safe(self):
+        m = [{"name": "아들", "age": 9, "school": SCHOOL, "allergies": ["키위"]}]
+        r = tools.check_school_meal(as_of="2026-12-08", members=m)
+        self.assertFalse(any("표시 메뉴가 없어요" in t for t in self.texts(r)))
+        self.assertTrue(any("확인할 수 없어요" in t for t in self.texts(r, level="할 일")))
+        r = tools.check_school_meal(as_of="2026-12-08", members=[{"name": "아들", "allergies": ["키위"]}],
+                                    pasted_menu="키위샐러드, 밥")
+        self.assertFalse(any("해당 없음" in t for t in self.texts(r)))
+
+    def test_allergy_groups(self):
+        self.assertEqual(allergy.split_known(["견과류", "달걀"])[0], ["땅콩", "호두", "잣", "난류"])
+
+    def test_pasted_menu_without_allergy_explains(self):
+        r = tools.check_school_meal(as_of="2026-12-08", members=[{"name": "아들", "age": 5}], pasted_menu="계란찜")
+        self.assertIn("알레르기 정보", r["note"])
+
+    def test_member_without_age_does_not_crash(self):
+        m = [{"name": "할머니", "age": None}, {"name": "딸", "age": 7}]
+        r = tools.check_air_weather(as_of="2026-12-08", members=m, region={"ctpv": "서울특별시", "sgg": "강남구",
+                                                                         "station": "강남구"})
+        warn = [i for i in r["items"] if i["topic"] == "기상특보"]
+        self.assertEqual(warn[0]["affects"], ["딸"])
+        r = tools.find_family_support(as_of="2026-12-08", members=[{"name": "엄마"}],
+                                      region={"ctpv": "서울특별시", "sgg": "강남구"})
+        self.assertIn("엄마의 나이를 알려 주시면", r["errors"][0])
+
+    def test_blank_drug_name_is_not_matched(self):
+        self.assertIsNone(medicine.best_match([{"ITEM_NAME": "타이레놀정"}], "  "))
+
+    def test_loose_shapes(self):
+        fam = families.resolve(None, {"name": "엄마", "age": 30}, "부산 해운대구")
+        self.assertEqual([m["name"] for m in fam["members"]], ["엄마"])
+        self.assertEqual(fam["region"]["sgg"], "해운대구")
+        self.assertEqual(families.find_member(families.resolve(3), "할머니 ")[0]["age"], 78)
+        self.assertEqual(tools.config.parse_date("2026-12-8"), "2026-12-08")
+
+    def test_midnight_air_value(self):
+        rows = [{"dataTime": "2026-12-01 23:00"}, {"dataTime": "2026-12-01 24:00"}]
+        self.assertEqual(aw.pick_morning(rows, "2026-12-02", 1)["dataTime"], "2026-12-01 24:00")
+        self.assertIsNone(aw.pick_morning(rows, "2026-12-01", 7))

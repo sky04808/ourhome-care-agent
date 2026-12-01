@@ -32,8 +32,33 @@ ALIASES = {
 NAME_TO_CODE = {v: k for k, v in NEIS_ALLERGENS.items()}
 
 
+# 여러 표시 대상을 묶어 부르는 말
+GROUPS = {"견과류": ["땅콩", "호두", "잣"], "견과": ["땅콩", "호두", "잣"], "갑각류": ["게", "새우"]}
+_NOISE = re.compile(r"\s+|알레르기|알러지|알르레기")
+
+
+def _clean(name: str) -> str:
+    """'땅콩 알레르기', ' 땅콩 ' → '땅콩'"""
+    return _NOISE.sub("", name or "")
+
+
 def normalize(name: str) -> str | None:
-    return ALIASES.get(name.strip())
+    return ALIASES.get(_clean(name))
+
+
+def split_known(allergies: list[str]) -> tuple[list[str], list[str]]:
+    """(표시 대상 19종으로 확인할 수 있는 표준 이름, 확인할 수 없는 말).
+    '키위'처럼 표시 대상이 아닌 알레르기를 조용히 버리면 '해당 메뉴 없음'으로 잘못 안심시키게 된다."""
+    known: list[str] = []
+    unknown: list[str] = []
+    for a in allergies:
+        c = _clean(a)
+        names = GROUPS.get(c) or ([ALIASES[c]] if c in ALIASES else [])
+        if names:
+            known += [n for n in names if n not in known]
+        elif c:
+            unknown.append(a.strip())
+    return known, unknown
 
 
 _NUMS = re.compile(r"\(([\d.\s]+)\)")
@@ -57,7 +82,7 @@ def parse_neis_dishes(ddish_nm: str) -> list[dict]:
 
 def school_meal_hits(dishes: list[dict], allergies: list[str]) -> list[dict]:
     """번호가 겹치는 메뉴만 돌려준다(확정)."""
-    wanted = {NAME_TO_CODE[n] for n in (normalize(a) for a in allergies) if n in NAME_TO_CODE}
+    wanted = {NAME_TO_CODE[n] for n in split_known(allergies)[0] if n in NAME_TO_CODE}
     hits = []
     for d in dishes:
         common = sorted(wanted & set(d["codes"]))
@@ -78,7 +103,7 @@ def pasted_menu_hits(menu_text: str, allergies: list[str]) -> tuple[list[dict], 
     """
     dic = ingredient_dictionary()
     items = [m.strip() for m in re.split(r"[,\n/·、]+", menu_text) if m.strip()]
-    wanted = [n for n in (normalize(a) for a in allergies) if n]
+    wanted = split_known(allergies)[0]
     hits, clear = [], []
     for item in items:
         found = []

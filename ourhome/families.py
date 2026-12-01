@@ -31,6 +31,10 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
             region: dict | None = None, household: list[str] | None = None) -> dict:
     """도구 입력을 하나의 가족 정보로 합친다. 직접 넘긴 값이 테스트 가족 원본보다 우선한다."""
     fam = test_family(family_id) if family_id else {"name": "우리 가족", "members": [], "household": []}
+    if isinstance(members, (dict, str)):  # 한 사람만 목록 없이 넘긴 경우(dict 를 그대로 돌면 키 이름이 구성원이 됨)
+        members = [members]
+    if isinstance(region, str):  # '부산 해운대구'처럼 글자로 넘긴 경우
+        region = {"address": region} if region.strip() else None
     if members:
         fam["members"] = copy.deepcopy(members)
     if region:
@@ -111,6 +115,7 @@ def _check_age(m: dict) -> None:
 
 
 def find_member(fam: dict, name: str | None) -> list[dict]:
+    name = (name or "").strip()
     if not name:
         return fam["members"]
     hit = [m for m in fam["members"] if m.get("name") == name]

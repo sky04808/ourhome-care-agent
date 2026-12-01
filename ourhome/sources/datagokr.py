@@ -124,7 +124,7 @@ def kma_warning_status(client: DataClient) -> list[dict]:
     """현재 발효 중인 특보 현황(기준일 아침에 저장해 재생)."""
     text = client.get("kma", config.KMA_WARNING_STATUS, {
         **_key(), "dataType": "JSON", "numOfRows": 10, "pageNo": 1,
-    }, check=lambda t: _json_items(t, "기상청 특보"))
+    }, check=lambda t: _json_items(t, "기상청 특보"), hourly=True)  # 특보는 하루 중에도 새로 발표된다
     return _json_items(text, "기상청 특보")
 
 

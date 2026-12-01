@@ -82,6 +82,15 @@ def _holiday_name(client: DataClient, date_iso: str) -> str | None:
     return None
 
 
+def _unknown_allergy(rep: Report, m: dict, unknown: list[str], topic: str) -> None:
+    """표시 대상 19종이 아닌 알레르기는 '없어요'라고 하지 않고 직접 확인하도록 알린다."""
+    if unknown:
+        names = ", ".join(unknown)
+        rep.add("할 일", m["name"], topic,
+                f"{names}{josa(names, '은/는')} 알레르기 표시 대상(19종)이 아니라 메뉴 이름만으로는 확인할 수 없어요. 재료를 직접 확인해 주세요.",
+                "식약처 알레르기 표시 대상 목록")
+
+
 def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                       members: list[dict] | None = None, member_name: str | None = None,
                       pasted_menu: str | None = None, region: dict | None = None) -> dict:
@@ -92,10 +101,15 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
     targets = families.find_member(fam, member_name)
 
     if pasted_menu:
-        for m in targets:
-            if not m.get("allergies"):
+        allergic = [m for m in targets if m.get("allergies")]
+        if not allergic:
+            rep.extra["note"] = "알레르기 정보가 있는 구성원이 없어요. 누구의 어떤 알레르기를 확인할지 알려 주세요."
+        for m in allergic:
+            known, unknown = allergy.split_known(m["allergies"])
+            _unknown_allergy(rep, m, unknown, "식단(붙여넣기)")
+            if not known:
                 continue
-            hits, clear = allergy.pasted_menu_hits(pasted_menu, m["allergies"])
+            hits, clear = allergy.pasted_menu_hits(pasted_menu, known)
             for h in hits:
                 names = "·".join(h["allergens"])
                 rep.add("위험", m["name"], "식단(붙여넣기)",
@@ -103,7 +117,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                         "식단표 + 식약처 알레르기 표시 대상 재료 사전", allergens=h["allergens"])
             if clear:
                 rep.add("참고", m["name"], "식단(붙여넣기)",
-                        f"{', '.join(clear)}: {', '.join(m['allergies'])} 해당 없음.",
+                        f"{', '.join(clear)}: {', '.join(known)} 해당 없음.",
                         "식단표 + 식약처 알레르기 표시 대상 재료 사전")
         return rep.done()
 
@@ -126,7 +140,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                     "안내")
             continue
         if off:
-            rep.add("참고", m["name"], "급식", f"{off}이라 급식이 없어요.", "한국천문연구원 특일 정보")
+            rep.add("참고", m["name"], "급식", f"{off}{josa(off, '이라/라')} 급식이 없어요.", "한국천문연구원 특일 정보")
             continue
         if not sch.get("code"):
             if not sch.get("name"):
@@ -151,7 +165,8 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             if name and name != "해당없음":
                 rep.add("참고", m["name"], "학사일정", f"오늘 학교 일정: {name}", "NEIS 학사일정")
         if closed:
-            rep.add("참고", m["name"], "급식", f"오늘은 {closed[0].get('EVENT_NM', '휴업일')}이라 급식이 없어요.", "NEIS 학사일정")
+            why = (closed[0].get("EVENT_NM") or "").strip() or "휴업일"
+            rep.add("참고", m["name"], "급식", f"오늘은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정")
             continue
         try:
             meal = neis.lunch(client, sch["atpt"], sch["code"], date)
@@ -164,15 +179,17 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
         dishes = allergy.parse_neis_dishes(meal.get("DDISH_NM", ""))
         rep.add("참고", m["name"], "급식", "오늘 급식: " + ", ".join(d["name"] for d in dishes),
                 "NEIS 급식식단정보", dishes=dishes)
-        if m.get("allergies"):
-            hits = allergy.school_meal_hits(dishes, m["allergies"])
+        known, unknown = allergy.split_known(m.get("allergies") or [])
+        _unknown_allergy(rep, m, unknown, "급식 알레르기")
+        if known:
+            hits = allergy.school_meal_hits(dishes, known)
             for h in hits:
                 rep.add("위험", m["name"], "급식 알레르기",
                         f"오늘 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}{josa(h['allergens'][-1], '이/가')} 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
                         "NEIS 급식식단정보(알레르기 번호)", allergens=h["allergens"])
             if not hits:
                 rep.add("참고", m["name"], "급식 알레르기",
-                        f"오늘 급식에는 {', '.join(m['allergies'])} 표시 메뉴가 없어요.", "NEIS 급식식단정보(알레르기 번호)")
+                        f"오늘 급식에는 {', '.join(known)} 표시 메뉴가 없어요.", "NEIS 급식식단정보(알레르기 번호)")
     return rep.done()
 
 
@@ -236,11 +253,13 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
         if s:
             temp = s["tmp_morning"] if s["tmp_morning"] is not None else s["tmn"]
             wear = aw.clothing(temp)
-            span = f"아침 {temp:g}도" if temp is not None else ""
+            # 실시간으로 오후에 물으면 그 시각 기온이므로 '아침'이라고 하지 않는다
+            when = "아침" if hour <= 9 else "지금"
+            parts = [f"{when} {temp:g}도"] if s["tmp_morning"] is not None else []
             if s["tmn"] is not None and s["tmx"] is not None:
-                span += f", 최저 {s['tmn']:g}도·최고 {s['tmx']:g}도"
+                parts.append(f"최저 {s['tmn']:g}도·최고 {s['tmx']:g}도")
             if wear:
-                rep.add("참고", "가족", "옷차림", f"{span}. {wear}".strip(". "), "기상청 단기예보")
+                rep.add("참고", "가족", "옷차림", (", ".join(parts) + ". " if parts else "") + wear, "기상청 단기예보")
             rain = aw.rain_advice(s)
             if rain:
                 rep.add("할 일", "가족", "비·눈", rain, "기상청 단기예보")
@@ -252,7 +271,8 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
             rows = datagokr.kma_warning_status(client)
             text = "\n".join(str(r.get("t6", "")) for r in rows)
             for w in aw.parse_warnings(text, reg.get("warn_area") or ""):
-                who = [m["name"] for m in fam["members"] if m.get("age", 30) >= 65 or m.get("age", 30) <= 12]
+                who = [m["name"] for m in fam["members"]
+                       if m.get("age") is not None and (m["age"] >= 65 or m["age"] <= 12)]
                 rep.add("위험", "가족", "기상특보", f"{w['name']} 발효 중. {w['advice']}", "기상청 기상특보",
                         affects=who)
         except DataUnavailable as e:
@@ -295,6 +315,8 @@ def _dur_by_ingredient(client: DataClient, kind: str, ingredient: str) -> list[d
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | None = None, members: list[dict] | None = None,
                    as_of: str | None = None) -> dict:
+    otc_name = (otc_name or "").strip() or None
+    member_name = (member_name or "").strip() or None
     if otc_name and not family_id and not members:
         # 가족 정보 없이 약만 물어도("판콜에이 무슨 약이야?") 약 설명과 DUR 주의는 알려 준다
         members = [{"name": member_name or "가족"}]
@@ -333,6 +355,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 
     who = people[0] if people else None
     who_name = who["name"] if who else "가족"
+    who_age = who.get("age") if who else None
     try:
         permit = _permit(client, otc_name)
         easy = medicine.best_match(datagokr.easy_drug(client, otc_name), otc_name, "itemName")
@@ -370,9 +393,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 findings.append(msg)
         # 노인주의(65세 이상) · 특정연령대금기(19세 미만): 제품 기준으로 먼저, 없으면 성분 기준으로
         age_checks = []
-        if who and who.get("age", 0) >= 65:
+        if who_age is not None and who_age >= 65:
             age_checks.append(("노인주의", "할 일", "DUR 노인주의 성분"))
-        if who and who.get("age", 30) < 19:
+        if who_age is not None and who_age < 19:
             age_checks.append(("특정연령대금기", "위험", "DUR 특정연령대 금기 성분"))
         for kind, level, label in age_checks:
             flagged: dict[str, str] = {}  # 성분(기본형) → 주의 내용
@@ -422,7 +445,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                     f"‘{otc_name}’{josa(otc_name, '과/와')} 겹치는 주의 항목은 없었어요.")
         else:  # 비교할 복용 약이 없으면 '겹치지 않음'이라고 단정하지 않는다
             text = "등록된 복용 약이 없어 함께 먹는 약과의 비교는 하지 않았어요."
-            if who is None or who.get("age") is None:
+            if who_age is None:
                 text += " 드실 분의 나이를 알려 주시면 어르신·어린이 주의 성분도 확인할게요."
         rep.add("참고", who_name, "병용 확인", text, "식약처 DUR·허가정보")
     if easy:
@@ -430,7 +453,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 "식약처 e약은요")
     rx_list = ", ".join(rx_info) or "없음"
     rep.extra["pharmacist_memo"] = (
-        f"약사님께: {who_name}({who.get('age', '?') if who else '?'}세)이 복용 중인 처방약은 {rx_list}입니다. "
+        f"약사님께: {who_name}({who_age if who_age is not None else '?'}세)이 복용 중인 처방약은 {rx_list}입니다. "
         f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
         + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings else "공공데이터에서 찾은 주의 항목은 없었습니다.")
     )
@@ -477,10 +500,12 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     date = client.as_of
     seen: set[str] = set()
     searched: list[str] = []
+    no_age: list[str] = []
 
     for m in families.find_member(fam, member_name):
         age = m.get("age")
-        if age is None:
+        if age is None:  # 나이를 지어내지 않고 되묻는다
+            no_age.append(m["name"])
             continue
         searched.append(m["name"])
         stage = welfare.life_stage(int(age))
@@ -547,6 +572,9 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         except DataUnavailable as e:
             rep.fail(e, "중앙부처 복지서비스")
 
+    if no_age:
+        names = "·".join(no_age)
+        rep.errors.append(f"{names}의 나이를 알려 주시면 맞는 지원을 찾아볼게요.")
     _merge_same_service(rep, searched)
     rep.extra["notice"] = ("나이·가구상황·지역 조건에 맞는 지원 후보예요. 소득 등 세부 선정기준은 판정하지 않으니 "
                            "신청 전에 주민센터나 복지로에서 확인해 주세요.")
