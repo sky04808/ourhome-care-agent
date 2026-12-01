@@ -177,7 +177,7 @@ def _match_sgg(rows: list[dict], want: str) -> list[dict]:
         if hits:
             return hits
     # '강남구 역삼동', '해운대구 우동 123'처럼 동·번지까지 말한 경우: 앞부분이 시군구 이름과 같은 줄(가장 긴 것)
-    longer = [r for r in rows if len(r["sgg"]) >= 2 and (want.startswith(r["sgg"]) or want.startswith(_no_si(r["sgg"])))]
+    longer = [r for r in rows if len(r["sgg"]) >= 2 and want.startswith((r["sgg"], _no_si(r["sgg"])))]
     if longer:
         best = max(len(r["sgg"]) for r in longer)
         return [r for r in longer if len(r["sgg"]) == best]
