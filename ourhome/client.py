@@ -87,24 +87,34 @@ class DataClient:
             return f"{self.as_of} 오전 {config.MORNING_HOUR}시 공공데이터 기준(저장본)"
         return f"{self.as_of} 실시간 공공데이터 기준"
 
-    def get(self, source: str, url: str, params: dict, check: Checker | None = None) -> str:
+    def get(self, source: str, url: str, params: dict, check: Checker | None = None,
+            hourly: bool = False) -> str:
         """check 로 오류로 판정된 응답은 캐시·저장본에 남기지 않는다.
-        (키를 고친 뒤에도 그날 내내 예전 오류가 다시 나오는 일을 막는다)"""
+        (키를 고친 뒤에도 그날 내내 예전 오류가 다시 나오는 일을 막는다)
+
+        hourly=True(미세먼지 실시간처럼 한 시간마다 바뀌는 값)면 당일 캐시를 시각별로 따로 둔다.
+        기준일 저장본(record·재생)은 그대로라 재실행 결과는 바뀌지 않는다.
+        """
         key = f"{source}/{request_key(url, params)}"
-        if key in self._memo:
-            return self._memo[key]
-        text = self._get_uncached(source, key, url, params, check)
-        self._memo[key] = text
+        cache_key = key
+        if hourly and not self.replaying and self.mode != "record":
+            cache_key = f"{key}@{config.now_kst_hour():02d}"
+        if cache_key in self._memo:
+            return self._memo[cache_key]
+        text = self._get_uncached(source, key, url, params, check, cache_key)
+        self._memo[cache_key] = text
         return text
 
-    def _get_uncached(self, source: str, key: str, url: str, params: dict, check: Checker | None) -> str:
+
+    def _get_uncached(self, source: str, key: str, url: str, params: dict, check: Checker | None,
+                      cache_key: str | None = None) -> str:
         snap = self.snapshot_dir / f"{key}.json"
         if self.replaying:
             if snap.exists():
                 return json.loads(snap.read_text(encoding="utf-8"))["body"]
             raise DataUnavailable(source, "기준일 저장본에 이 조회가 없어요")
 
-        cached = self.cache_dir / f"{key}.json"
+        cached = self.cache_dir / f"{cache_key or key}.json"
         if self.mode != "record" and cached.exists():
             return json.loads(cached.read_text(encoding="utf-8"))["body"]
 

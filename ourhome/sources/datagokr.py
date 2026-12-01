@@ -89,7 +89,7 @@ def air_realtime(client: DataClient, station: str) -> list[dict]:
     text = client.get("airkorea", config.AIRKOREA_REALTIME, {
         **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
         "stationName": station, "dataTerm": "DAILY", "ver": "1.0",
-    }, check=lambda t: _json_items(t, "에어코리아"))
+    }, check=lambda t: _json_items(t, "에어코리아"), hourly=True)
     return _json_items(text, "에어코리아")
 
 
