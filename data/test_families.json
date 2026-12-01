@@ -7,7 +7,7 @@
     "household": [],
     "members": [
       {"name": "딸", "age": 10, "school": {"atpt": "B10", "code": "7031114", "name": "서울공덕초등학교"}},
-      {"name": "큰아들", "age": 24, "note": "대학생, 자취"},
+      {"name": "아들", "age": 24, "note": "대학생, 자취"},
       {"name": "엄마", "age": 45},
       {"name": "아빠", "age": 47}
     ]
@@ -18,7 +18,7 @@
     "region": {"ctpv": "서울특별시", "sgg": "송파구", "station": "송파구", "nx": 62, "ny": 126, "warn_area": "서울"},
     "household": [],
     "members": [
-      {"name": "둘째", "age": 5, "school": {"type": "daycare", "name": "어린이집"}, "allergies": ["달걀"]},
+      {"name": "아들", "age": 5, "school": {"type": "daycare", "name": "어린이집"}, "allergies": ["달걀"]},
       {"name": "엄마", "age": 35}
     ]
   },
@@ -47,7 +47,7 @@
     "region": {"ctpv": "서울특별시", "sgg": "종로구", "station": "종로구", "nx": 60, "ny": 127, "warn_area": "서울"},
     "household": ["장애인"],
     "members": [
-      {"name": "아이", "age": 10, "school": {"atpt": "B10", "code": "7010561", "name": "서울경운학교"}, "household": ["발달장애"]},
+      {"name": "딸", "age": 10, "school": {"atpt": "B10", "code": "7010561", "name": "서울경운학교"}, "household": ["발달장애"]},
       {"name": "엄마", "age": 41},
       {"name": "아빠", "age": 43}
     ]
