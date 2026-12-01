@@ -93,8 +93,11 @@ def fake_fetch(url: str, params: dict) -> str:
             return _dgk_flat([{"itemName": "판콜에이내복액", "efcyQesitm": "이 약은 감기의 제증상 완화에 사용합니다.",
                                "atpnQesitm": "다른 해열진통제와 함께 복용하지 마십시오."}])
         return _dgk_flat([])
-    if "getOdsnAtentInfoList03" in url and p.get("itemName") == "판콜에이":
-        return _dgk_flat([{"INGR_NAME": "클로르페니라민말레산염", "PROHBT_CONTENT": "노인에서 항콜린 작용으로 인한 부작용 주의"}])
+    # DUR 실제 모양(2026-12-01): 제품명에 성분이 괄호로 붙고, 제품명 일부로 검색된다. 판콜에이 제품 행은 없다
+    if "getOdsnAtentInfoList03" in url and "클로르페니라민" in (p.get("itemName") or ""):
+        return _dgk_flat([{"ITEM_SEQ": "196000011", "ITEM_NAME": "페니라민정(클로르페니라민말레산염)",
+                           "INGR_CODE": "D000893", "INGR_NAME": "클로르페니라민", "INGR_ENG_NAME": "Chlorpheniramine",
+                           "PROHBT_CONTENT": None}])
     if "DURPrdlstInfoService03" in url:
         return _dgk_flat([])
     if "NationalWelfarelistV001" in url:

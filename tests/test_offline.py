@@ -103,6 +103,9 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(medicine.display_name("Atorvastatin Calcium Hydrate"), "아토르바스타틴")
         self.assertEqual(medicine.display_name("Somethingnew"), "Somethingnew")
         self.assertEqual(medicine.base_name("아토르바스타틴칼슘수화물"), "아토르바스타틴")
+        self.assertEqual(medicine.topic_particle("클로르페니라민"), "클로르페니라민은")
+        self.assertEqual(medicine.topic_particle("코데인"), "코데인은")
+        self.assertEqual(medicine.topic_particle("카페"), "카페는")
 
     def test_welfare_target_filter(self):
         disabled_only = {"servId": "A", "trgterIndvdlArray": "장애인,저소득"}
@@ -263,6 +266,22 @@ class ScenarioTests(Base):
         self.assertIn("울트라셋이알서방정", top["text"])
         self.assertTrue(any(i["topic"] == "노인주의" for i in r["items"]))
         self.assertIn("약사님께", r["pharmacist_memo"])
+
+    def test_s2_effect_group_by_different_ingredients(self):
+        """성분 기준 효능군 중복: 다른 성분끼리 같은 효능군이면 알린다(효능군 값은 시험용 가짜)."""
+        def fetch(url, params):
+            if "getEfcyDplctInfoList03" in url and params.get("itemName") in ("클로르페니라민", "트라마돌"):
+                return json.dumps({"header": {"resultCode": "00"}, "body": {"items": [
+                    {"ITEM_NAME": f"시험정({params['itemName']})", "INGR_NAME": params["itemName"], "EFFECT_NAME": "시험효능군"}],
+                    "totalCount": 1}}, ensure_ascii=False)
+            return fake_fetch(url, params)
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch,
+                                                    snapshot_root=self.tmp / "snap2", cache_root=self.tmp / "cache2")
+        r = tools.check_medicine("판콜에이", "할머니", 3, as_of="2026-12-08")
+        eff = self.texts(r, topic="효능군 중복")
+        self.assertEqual(len(eff), 1)
+        self.assertIn("울트라셋이알서방정", eff[0])
+        self.assertIn("클로르페니라민·트라마돌", eff[0])
 
     def test_s3_family1_no_allergy_or_medicine_warning(self):
         members = families.test_family(1)["members"]

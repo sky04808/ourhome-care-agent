@@ -67,6 +67,14 @@ KO_INGREDIENTS = {
 }
 
 
+def topic_particle(word: str) -> str:
+    """'클로르페니라민은', '카페인은', '아스피린은' / '파모티딘은'처럼 받침에 맞는 은·는."""
+    last = word[-1:] if word else ""
+    if "가" <= last <= "힣":
+        return word + ("은" if (ord(last) - 0xAC00) % 28 else "는")
+    return word + "은(는)"
+
+
 def display_name(ingredient: str) -> str:
     """화면용 성분 이름: 표에 있으면 한글, 없으면 받은 그대로."""
     return KO_INGREDIENTS.get(base_name(ingredient), ingredient)
