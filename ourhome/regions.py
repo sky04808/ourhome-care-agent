@@ -134,9 +134,12 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
         if len(rows) == 1 or (full and len({r["sgg"] for r in rows}) == 1):
             return rows[0]
         raise RegionError("사는 시·군·구를 알려 주세요. 예) 부산광역시 해운대구")
-    exact = [r for r in rows if r["sgg"] == want]
-    hits = exact or [r for r in rows if r["sgg"].startswith(want)] \
-        or [r for r in rows if city_of(r["sgg"]).startswith(want) or r["sgg"].startswith(want.rstrip("시군구"))]
+    old = OLD_SGG.get((full, want))
+    if old:  # 2026년 개편 전 이름: 하나로 정해지면 새 이름으로, 둘로 나뉘었으면 되묻는다
+        if len(old) > 1:
+            raise RegionError(f"{full} {want}{josa(want, '은/는')} 2026년에 {'·'.join(old)}로 나뉘었어요. 어느 쪽인지 알려 주세요.")
+        want = old[0]
+    hits = _match_sgg(rows, want)
     if not hits:
         where = f"{full} " if full else ""
         raise RegionError(f"'{where}{sgg}'{josa(sgg, '을/를')} 찾지 못했어요. 시·군·구 이름을 한 번 더 확인해 주세요.")
@@ -145,6 +148,40 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
         raise RegionError(f"'{sgg}'{josa(sgg, '은/는')} {', '.join(sorted(places))}에 모두 있어요. 어느 시·도인지 알려 주세요.")
     # '수원시'처럼 일반구가 여러 개인 시는 첫 구의 좌표를 쓴다(날씨 격자 차이는 거의 없다)
     return hits[0]
+
+
+# 2026년 인천 행정체제 개편 전 이름 → 지금 이름
+OLD_SGG: dict[tuple[str | None, str], list[str]] = {
+    ("인천광역시", "남구"): ["미추홀구"],
+    ("인천광역시", "동구"): ["제물포구"],
+    ("인천광역시", "중구"): ["제물포구", "영종구"],
+    ("인천광역시", "서구"): ["서해구", "검단구"],
+}
+
+
+def _no_si(sgg: str) -> str:
+    """'포항시북구' → '포항북구' (사람들이 '포항 북구'처럼 '시'를 빼고 말해도 맞추려고)"""
+    return re.sub(r"^(.+?)시(.+구)$", r"\1\2", sgg)
+
+
+def _match_sgg(rows: list[dict], want: str) -> list[dict]:
+    exact = [r for r in rows if r["sgg"] == want or _no_si(r["sgg"]) == want]
+    if exact:
+        return exact
+    hits = [r for r in rows if r["sgg"].startswith(want) or city_of(r["sgg"]).startswith(want)]
+    if hits:
+        return hits
+    stem = want.rstrip("시군구")
+    if len(stem) >= 2:  # '세종시'→'세종특별자치시'. '남구'→'남'처럼 한 글자로 넓게 찾지는 않는다(남동구 오인)
+        hits = [r for r in rows if r["sgg"].startswith(stem)]
+        if hits:
+            return hits
+    # '강남구 역삼동', '해운대구 우동 123'처럼 동·번지까지 말한 경우: 앞부분이 시군구 이름과 같은 줄(가장 긴 것)
+    longer = [r for r in rows if len(r["sgg"]) >= 2 and want.startswith((r["sgg"], _no_si(r["sgg"])))]
+    if longer:
+        best = max(len(r["sgg"]) for r in longer)
+        return [r for r in longer if len(r["sgg"]) == best]
+    return []
 
 
 def warn_spec(row: dict) -> dict:
@@ -192,7 +229,9 @@ def complete(region: dict | None) -> dict:
         return reg
     if all(reg.get(k) for k in ("ctpv", "sgg", "nx", "ny", "station", "warn_area")):
         return reg
-    if reg.get("ctpv") or reg.get("sgg"):
+    if reg.get("address") and not reg.get("sgg"):  # {ctpv, address}만 온 경우 주소를 쓴다
+        row = find(None, reg["address"])
+    elif reg.get("ctpv") or reg.get("sgg"):
         row = find(reg.get("ctpv"), reg.get("sgg"))
     else:
         row = find(None, reg["address"])

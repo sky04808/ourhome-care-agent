@@ -112,7 +112,8 @@ def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[
 # --- 기상청 -----------------------------------------------------------------
 def kma_forecast(client: DataClient, date_iso: str, nx: int, ny: int) -> list[dict]:
     """기준일 05시 발표 단기예보(그날 아침 7시에 볼 수 있는 가장 최신 발표). 오늘 새벽엔 전날 23시 발표."""
-    base_date, base_time = config.kma_base(date_iso)
+    # 저장본을 재생할 때는 지금 시각과 상관없이 저장해 둔 05시 발표를 쓴다
+    base_date, base_time = (config.ymd(date_iso), "0500") if client.replaying else config.kma_base(date_iso)
     text = client.get("kma", config.KMA_VILAGE_FCST, {
         **_key(), "dataType": "JSON", "numOfRows": 1000, "pageNo": 1,
         "base_date": base_date, "base_time": base_time, "nx": nx, "ny": ny,

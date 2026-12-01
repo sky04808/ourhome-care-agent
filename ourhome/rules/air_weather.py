@@ -58,8 +58,13 @@ def base_grade(row: dict) -> dict | None:
             "time": row.get("dataTime")}
 
 
+def sensitive_conditions(member: dict) -> list[str]:
+    """'소아천식', '알레르기 비염'처럼 말해도 찾는다(정확히 같은 글자만 보면 놓친다)."""
+    return [c for c in member.get("conditions", []) if any(k in c for k in SENSITIVE)]
+
+
 def is_sensitive(member: dict) -> bool:
-    return any(c in SENSITIVE for c in member.get("conditions", []))
+    return bool(sensitive_conditions(member))
 
 
 def air_advice(grade: int, sensitive: bool) -> tuple[str, int, str]:
