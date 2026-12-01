@@ -157,6 +157,32 @@ class RuleTests(unittest.TestCase):
                 {"servId": "B", "servNm": "기초연금", "inqNum": "100", "trgterIndvdlArray": ""}]
         self.assertEqual([r["servId"] for r in welfare.rank(rows)], ["B", "A"])
 
+    def test_welfare_status_and_age_words(self):
+        # 2026-12-01 실제 브리핑에서 맞지 않던 후보들
+        fam = {"household": []}
+        son9, son24 = {"name": "아들", "age": 9}, {"name": "큰아들", "age": 24}
+        mom38, mom45, kid5 = {"name": "엄마", "age": 38}, {"name": "엄마", "age": 45}, {"name": "둘째", "age": 5}
+        self.assertFalse(welfare.fits({"servNm": "입양아동 지원"}, son9, fam))
+        self.assertTrue(welfare.fits({"servNm": "입양아동 지원"}, son9, {"household": ["입양"]}))
+        self.assertFalse(welfare.fits({"servNm": "자립준비청년 자립수당 지급"}, son24, fam))
+        self.assertFalse(welfare.fits({"servNm": "강남구 신혼부부 청년 전월세 대출이자 지원사업"}, mom38, fam))
+        self.assertFalse(welfare.fits({"servNm": "고령자 취업 및 일자리사업 지원"}, mom45, fam))
+        self.assertFalse(welfare.fits({"servNm": "가정양육수당 지원사업"}, son9, fam))
+        self.assertFalse(welfare.fits({"servNm": "아동수당 지급"}, son9, fam))
+        self.assertTrue(welfare.fits({"servNm": "아동수당 지급"}, {"name": "동생", "age": 7}, fam))
+        self.assertFalse(welfare.fits({"servNm": "부모급여 지원"}, kid5, fam))
+        self.assertTrue(welfare.fits({"servNm": "영유아보육료 지원"}, kid5, fam))
+        self.assertTrue(welfare.fits({"servNm": "청년월세 지원"}, son24, fam))
+        self.assertTrue(welfare.fits({"servNm": "치매노인 가족 휴가제"}, mom45, fam))
+
+    def test_welfare_rank_specific_before_broad(self):
+        rows = [{"servId": "A", "servNm": "긴급돌봄 지원사업", "inqNum": "900",
+                 "lifeArray": "영유아,아동,청소년,청년,중장년,노년"},
+                {"servId": "B", "servNm": "기초연금", "inqNum": "100", "lifeArray": "노년"},
+                {"servId": "C", "servNm": "주거안정 월세대출 보증", "inqNum": "950", "lifeArray": "청년",
+                 "servDgst": "저소득 계층의 주거안정을 위해 월세대출을 보증합니다."}]
+        self.assertEqual([r["servId"] for r in welfare.rank(rows)], ["B", "A", "C"])
+
     def test_welfare_new_window(self):
         self.assertTrue(welfare.is_new("20261201", "2026-12-08"))
         self.assertTrue(welfare.is_new("20261208", "2026-12-08"))
@@ -328,9 +354,15 @@ class ScenarioTests(Base):
         meal = tools.check_school_meal("2026-12-08", 1, members)
         self.assertEqual(self.texts(meal, level="위험"), [])
         sup = tools.find_family_support("2026-12-08", 1)
-        whos = {i["who"] for i in sup["items"]}
-        self.assertTrue({"딸", "큰아들"} <= whos)
+        members = {m for i in sup["items"] for m in i["members"]}
+        self.assertTrue({"딸", "큰아들"} <= members)
         self.assertTrue(any("청년월세" in t for t in self.texts(sup)))
+        # 10살 딸에게 아동수당(만 9세 미만)은 후보로 두지 않는다
+        self.assertFalse(any("아동수당" in i["text"] and "딸" in i["members"] for i in sup["items"]))
+        # 네 식구 모두에게 나오는 서비스는 '가족' 한 줄로 합친다
+        both = [i for i in sup["items"] if i["who"] == "가족"]
+        self.assertTrue(both and all(len(i["members"]) == 4 for i in both))
+        self.assertEqual(len({(i["topic"], i["serv_id"]) for i in sup["items"]}), len(sup["items"]))
 
     def test_s4_new_support_on_top(self):
         r = tools.find_family_support("2026-12-08", 4, member_name="아이")
