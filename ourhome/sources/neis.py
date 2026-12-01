@@ -9,9 +9,7 @@ from ..client import DataClient, DataUnavailable
 NO_DATA = "INFO-200"  # 해당하는 데이터가 없습니다
 
 
-def _call(client: DataClient, service: str, params: dict, page: int = 1) -> list[dict]:
-    q = {"KEY": config.neis_key(), "Type": "json", "pIndex": page, "pSize": 1000, **params}
-    text = client.get("neis", f"{config.NEIS_BASE}/{service}", q)
+def _parse(service: str, text: str) -> list[dict]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
@@ -20,11 +18,18 @@ def _call(client: DataClient, service: str, params: dict, page: int = 1) -> list
         result = data.get("RESULT", {})
         if result.get("CODE") == NO_DATA:
             return []
-        raise DataUnavailable("NEIS", result.get("MESSAGE", "알 수 없는 오류"))
+        msg = result.get("MESSAGE", "알 수 없는 오류")
+        raise DataUnavailable("NEIS", f"{msg} ({result.get('CODE', '?')})")
     rows: list[dict] = []
     for part in data[service]:
         rows.extend(part.get("row", []))
     return rows
+
+
+def _call(client: DataClient, service: str, params: dict, page: int = 1) -> list[dict]:
+    q = {"KEY": config.neis_key(), "Type": "json", "pIndex": page, "pSize": 1000, **params}
+    text = client.get("neis", f"{config.NEIS_BASE}/{service}", q, check=lambda t: _parse(service, t))
+    return _parse(service, text)
 
 
 def find_school(client: DataClient, name: str, atpt: str | None = None) -> list[dict]:
@@ -45,18 +50,23 @@ def lunch(client: DataClient, atpt: str, school: str, date_iso: str) -> dict | N
     return lunches[0] if lunches else None
 
 
-def lunches_in_office(client: DataClient, atpt: str, date_iso: str) -> list[dict]:
-    """교육청 단위로 그날 모든 학교의 급식(테스트 학교 고를 때 사용)."""
+def schools_in_office(client: DataClient, atpt: str, kind: str | None = None) -> list[dict]:
+    """교육청의 학교 목록(kind: 초등학교, 중학교, 고등학교, 특수학교). 테스트 학교 고를 때 사용.
+
+    급식식단정보는 학교 코드(SD_SCHUL_CODE)가 필수라서 교육청 전체 급식을 한 번에 받을 수 없다.
+    """
+    params = {"ATPT_OFCDC_SC_CODE": atpt}
+    if kind:
+        params["SCHUL_KND_SC_NM"] = kind
     rows: list[dict] = []
     for page in range(1, 11):
-        part = _call(client, "mealServiceDietInfo", {
-            "ATPT_OFCDC_SC_CODE": atpt,
-            "MLSV_YMD": config.ymd(date_iso),
-        }, page=page)
+        part = _call(client, "schoolInfo", params, page=page)
         rows += part
         if len(part) < 1000:
             break
-    return [r for r in rows if r.get("MMEAL_SC_CODE") == "2" or r.get("MMEAL_SC_NM") == "중식"]
+    if kind:  # 서버가 종류 조건을 무시하더라도 결과가 맞게
+        rows = [r for r in rows if r.get("SCHUL_KND_SC_NM", kind) == kind]
+    return rows
 
 
 def schedule(client: DataClient, atpt: str, school: str, date_iso: str) -> list[dict]:

@@ -32,9 +32,24 @@ PERMIT = {
 }
 
 
+SCHOOLS = [
+    {"SD_SCHUL_CODE": "7000001", "SCHUL_NM": "테스트초등학교", "SCHUL_KND_SC_NM": "초등학교",
+     "ORG_RDNMA": "서울특별시 강남구 테스트로 1"},
+    {"SD_SCHUL_CODE": "7000002", "SCHUL_NM": "마포테스트초등학교", "SCHUL_KND_SC_NM": "초등학교",
+     "ORG_RDNMA": "서울특별시 마포구 테스트로 2"},
+    {"SD_SCHUL_CODE": "7000003", "SCHUL_NM": "테스트학교", "SCHUL_KND_SC_NM": "특수학교",
+     "ORG_RDNMA": "서울특별시 종로구 테스트로 3"},
+]
+
+
 def fake_fetch(url: str, params: dict) -> str:
     p = params
+    if "schoolInfo" in url:
+        kind = p.get("SCHUL_KND_SC_NM")
+        return _neis("schoolInfo", [s for s in SCHOOLS if not kind or s["SCHUL_KND_SC_NM"] == kind])
     if "mealServiceDietInfo" in url:
+        if not p.get("SD_SCHUL_CODE"):  # 실제 NEIS 도 학교 코드가 없으면 필수값 누락 오류
+            return json.dumps({"RESULT": {"CODE": "ERROR-300", "MESSAGE": "필수 값이 누락되어 있습니다."}}, ensure_ascii=False)
         if p.get("MLSV_YMD") == "20261208":
             return _neis("mealServiceDietInfo", [{
                 "MMEAL_SC_CODE": "2", "MMEAL_SC_NM": "중식", "MLSV_YMD": "20261208",

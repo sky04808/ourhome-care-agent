@@ -47,9 +47,14 @@ python -m pytest -q
 ```
 
 ## 기준일(2026-12-08) 저장 절차
-1. **학교 고르기** (12월 식단이 올라온 뒤): 12/8 급식에 땅콩(4번)이 있는 초등학교를 찾아 `data/test_families.json`의 테스트 가족 3 `school.code`에 넣습니다. 가족 1(마포구 초등학교), 가족 4(특수학교)도 채웁니다.
+1. **학교 고르기** (12월 식단이 올라온 뒤): NEIS 급식 API는 학교 코드가 필수라서, 구 안의 학교를 하나씩 확인합니다. 찾은 학교의 `school` 값을 `data/test_families.json`에 넣습니다.
    ```bash
-   python -m scripts.find_school --atpt B10 --date 2026-12-08 --allergen 4 --kind 초등학교
+   # 가족 3: 12/8 급식에 땅콩(4번)이 있는 강남구 초등학교
+   python -m scripts.find_school --atpt B10 --gu 강남구 --date 2026-12-08 --allergen 4
+   # 가족 1: 12/8 급식이 올라온 마포구 초등학교 (--allergen 0 = 번호 상관없음)
+   python -m scripts.find_school --atpt B10 --gu 마포구 --date 2026-12-08 --allergen 0
+   # 가족 4: 12/8 급식이 올라온 종로구 특수학교
+   python -m scripts.find_school --atpt B10 --gu 종로구 --kind 특수학교 --date 2026-12-08 --allergen 0
    ```
 2. **12/8 오전 7시 30분쯤 저장** (에어코리아 7시 값, 기상청 5시 발표가 올라온 뒤):
    ```bash
