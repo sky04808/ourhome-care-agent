@@ -134,8 +134,14 @@ def find(ctpv: str | None, sgg: str | None) -> dict:
         if len(rows) == 1 or (full and len({r["sgg"] for r in rows}) == 1):
             return rows[0]
         raise RegionError("사는 시·군·구를 알려 주세요. 예) 부산광역시 해운대구")
-    old = OLD_SGG.get((full, want))
-    if old:  # 2026년 개편 전 이름: 하나로 정해지면 새 이름으로, 둘로 나뉘었으면 되묻는다
+    if full and len(rows) == 1:  # 세종처럼 시·군·구가 하나뿐인 곳은 뒤에 도로명이 붙어도 그 한 곳
+        return rows[0]
+    # 개편 전 이름: '인천 중구 신흥동'처럼 뒤에 동·도로명이 붙어도 알아본다(지금 이름과 겹치지 않을 때만)
+    old_key = next((k for (c, k) in OLD_SGG if c == full and want.startswith(k)
+                    and not _match_sgg(rows, want)), None)
+    old = OLD_SGG.get((full, old_key)) if old_key else None
+    if old:
+        want = old_key  # 하나로 정해지면 새 이름으로, 둘로 나뉘었으면 되묻는다
         if len(old) > 1:
             raise RegionError(f"{full} {want}{josa(want, '은/는')} 2026년에 {'·'.join(old)}로 나뉘었어요. 어느 쪽인지 알려 주세요.")
         want = old[0]
