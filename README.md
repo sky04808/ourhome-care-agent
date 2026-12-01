@@ -74,10 +74,12 @@ API마다 `[OK ]`(정상), `[?? ]`(코드가 쓰는 항목 이름이 응답에 �
 4. `snapshots/`를 커밋하고 서버를 다시 배포합니다.
 
 ## 확인 필요 (TODO-VERIFY)
-API 키를 받은 뒤 기술문서와 실제 응답으로 한 번씩 확인합니다.
-- [ ] 식약처 허가정보 주성분 항목 이름 (버전은 2026-12-01 실제 호출로 06 → `DrugPrdtPrmsnInfoService08`로 바꿈)
-- [ ] DUR 응답 항목 이름(`MIXTURE_ITEM_NAME`, `PROHBT_CONTENT`, `EFFECT_NAME` 등)과 제품명 검색 방식(일부 일치/정확히 일치)
-- [x] 기상청 특보현황(`getPwnStatus`)의 `t6` 문구 형식: "o 풍랑주의보 : 지역, 지역" 꼴 확인(2026-12-01)
-- [ ] 복지 코드표(lifeArray, trgterIndvdlArray 코드값)와 상세조회 항목(`lastModYmd`, `aplyMtdCn`)
-- [ ] 테스트 가족 지역의 기상청 격자(nx, ny)
-- [ ] 판콜에이 주성분에 아세트아미노펜이 있는지
+`python -m scripts.check_apis` 결과(`api_check_report.json`)로 하나씩 확인합니다.
+- [x] 식약처 허가정보: 현재 버전 `DrugPrdtPrmsnInfoService08`, 성분은 `ITEM_INGR_NAME`에 영어로 `/` 구분 (2026-12-01)
+- [ ] DUR 제품명 검색 방식: 제품명이 `에어탈정(아세클로페낙)` 꼴이라 일반 이름으로는 0건. 품목기준코드·성분코드 검색 시험 중
+- [x] DUR 응답 항목 이름(`MIXTURE_ITEM_NAME`, `MIXTURE_INGR_KOR_NAME`, `PROHBT_CONTENT`, `EFFECT_NAME`, `INGR_NAME`) (2026-12-01)
+- [x] 기상청 특보현황 `t6` 문구: `o 풍랑주의보 : 지역, 지역` 꼴, 줄바꿈 `\r\n` (2026-12-01)
+- [x] 복지 지자체 상세 항목(`lastModYmd`, `enfcBgngYmd`, `enfcEndYmd`, `aplyMtdCn`), `lifeArray=006`(노년) 동작. 지자체 목록에 `age`를 넣으면 0건이라 빼고 조회 (2026-12-01)
+- [ ] 복지 코드표의 `trgterIndvdlArray` 코드값(장애인 040 등)
+- [ ] 테스트 가족 지역의 기상청 격자(nx, ny): 강남구 61,126 은 응답이 오지만 격자 엑셀로 대조 필요
+- [x] 판콜에이(판콜에이내복액) 주성분에 아세트아미노펜 있음 (2026-12-01)
