@@ -395,7 +395,7 @@ class ScenarioTests(Base):
         self.assertEqual(self.texts(meal, level="위험"), [])
         sup = tools.find_family_support("2026-12-08", 1)
         members = {m for i in sup["items"] for m in i["members"]}
-        self.assertTrue({"딸", "큰아들"} <= members)
+        self.assertTrue({"딸", "아들"} <= members)
         self.assertTrue(any("청년월세" in t for t in self.texts(sup)))
         # 10살 딸에게 아동수당(만 9세 미만)은 후보로 두지 않는다
         self.assertFalse(any("아동수당" in i["text"] and "딸" in i["members"] for i in sup["items"]))
@@ -405,7 +405,7 @@ class ScenarioTests(Base):
         self.assertEqual(len({(i["topic"], i["serv_id"]) for i in sup["items"]}), len(sup["items"]))
 
     def test_s4_new_support_on_top(self):
-        r = tools.find_family_support("2026-12-08", 4, member_name="아이")
+        r = tools.find_family_support("2026-12-08", 4, member_name="딸")
         first = r["items"][0]
         self.assertTrue(first["new"])
         self.assertIn("[새 지원]", first["text"])
@@ -428,7 +428,7 @@ class ScenarioTests(Base):
         self.assertIn("학교가 아직 이날 식단을 올리지 않았어요.", self.texts(march, "급식"))
 
     def test_s7_daycare_pasted_menu(self):
-        r = tools.check_school_meal(family_id=2, member_name="둘째",
+        r = tools.check_school_meal(family_id=2, member_name="아들",
                                     pasted_menu="쌀밥, 소고기미역국, 달걀말이, 깍두기, 요구르트")
         risky = self.texts(r, level="위험")
         self.assertEqual(len(risky), 1)
