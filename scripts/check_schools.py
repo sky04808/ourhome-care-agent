@@ -87,20 +87,26 @@ def audit(rows: list[dict]) -> dict:
         elif lctn and lctn != office:
             problems["교육청과 소재지 시·도가 다름"].append(where)
 
+        if not code:  # 개교 전 '(가칭)' 학교 등: 급식·일정이 없으니 찾기 점검은 건너뛴다
+            counts["학교 코드 없음(개교 전, 점검 제외)"] += 1
+            continue
+
         # 2) 주소 → 우리 지역 표
         addr = (r.get("ORG_RDNMA") or "").strip()
         key = " ".join(addr.split()[:3])
         if key not in region_cache:
             try:
                 got = regions.complete({"address": key}) if key else {}
-                region_cache[key] = (got, "") if got.get("ctpv") else (None, "NEIS 주소가 비어 있음")
+                region_cache[key] = (got, "") if got.get("ctpv") else (None, "NEIS 주소 비어 있음")
             except regions.RegionError as e:
                 region_cache[key] = (None, str(e))
             except Exception as e:  # noqa: BLE001  # 점검이 중간에 멈추지 않게, 예상 못 한 오류도 문제로 모은다
                 region_cache[key] = (None, f"예상 못 한 오류 {type(e).__name__}: {e}")
         reg, err = region_cache[key]
         if reg is None:
-            kind = "개편 전 주소라 되물음(정상: 인천 중구·서구)" if "나뉘었어요" in err else "주소로 지역을 못 찾음"
+            kind = ("개편 전 주소라 되물음(정상: 인천 중구·서구)" if "나뉘었어요" in err
+                    else "NEIS 주소가 비어 있음(부설·병설 등, 지역 점검만 못 함)" if "비어 있음" in err
+                    else "주소로 지역을 못 찾음")
             problems[kind].append(f"{where} → {err}")
         elif office and reg["ctpv"] != office:
             problems["주소의 시·도와 교육청이 다름"].append(f"{where} → {reg['ctpv']} {reg['sgg']}")
