@@ -114,6 +114,9 @@ STATUS_WORDS = ("입양", "자립준비", "보호종료", "위탁", "신혼", "�
 # 낱말 뜻(영아 0~2세, 영유아 0~6세, 청년 19~39세, 노인 65세 이상 등)과 이름에 나이가 박힌 제도(2026년 기준)만 적는다.
 AGE_WORDS = (
     ("부모급여", 0, 1),    # 0~23개월
+    ("첫만남", 0, 1),      # 첫만남이용권: 출생 아동
+    ("아가", 0, 2),        # '아가와 엄마를 위한 공익보험' 같은 갓난아기·임신 대상
+    ("아기", 0, 2),
     ("영아", 0, 2),
     ("영유아", 0, 6),
     ("유아학비", 3, 5),
@@ -121,6 +124,7 @@ AGE_WORDS = (
     ("양육수당", 0, 7),    # 86개월 미만
     ("아동수당", 0, 8),    # 2026년 만 9세 미만
     ("청년", 19, 39),
+    ("직장인", 19, 64),    # 근로 연령(78세 할머니에게 '직장인 점심밥'이 뜨지 않게)
     ("신중년", 50, 69),
     ("고령자", 50, 150),
     ("시니어", 50, 150),
@@ -160,9 +164,32 @@ def fits_age(service: dict, member: dict) -> bool:
     return True
 
 
+# 이름에 병 이름이 있으면 그 병이 가족 프로필(conditions)에 있는 사람만. 검진·예방처럼 건강한 사람도 받는 것은 예외
+# 2026-12-01 실제 결과: 병이 없는 엄마·아빠에게 '고혈압·당뇨병 등록관리사업'이 떴다
+DISEASE_WORDS = ("고혈압", "당뇨", "치매", "천식", "아토피", "희귀질환", "난치", "암환자", "결핵", "정신질환",
+                 "중증질환", "뇌전증")
+SCREENING_WORDS = ("검진", "검사", "예방", "조기")
+
+
+def _has(conditions, needed) -> bool:
+    return any(w in c or c in w for w in needed for c in conditions or [] if c)
+
+
+def fits_condition(service: dict, member: dict, family: dict | None = None) -> bool:
+    """'치매노인 가족 휴가제'처럼 환자를 돌보는 가족용이면 가족 중 누군가 그 병이 있을 때 보여 준다."""
+    name = service.get("servNm") or ""
+    needed = [w for w in DISEASE_WORDS if w in name]
+    if not needed or any(w in name for w in SCREENING_WORDS):
+        return True
+    if any(c in name for c in CARER_WORDS):
+        return any(_has(m.get("conditions"), needed) for m in (family or {}).get("members", [member]))
+    return _has(member.get("conditions"), needed)
+
+
 def fits(service: dict, member: dict, family: dict) -> bool:
     return (fits_target(service, member, family) and fits_name(service, member)
-            and fits_status(service, member, family) and fits_age(service, member))
+            and fits_status(service, member, family) and fits_age(service, member)
+            and fits_condition(service, member, family))
 
 
 def is_new(last_mod_ymd: str, as_of_iso: str) -> bool:

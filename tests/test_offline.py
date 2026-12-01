@@ -173,7 +173,20 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(welfare.fits({"servNm": "부모급여 지원"}, kid5, fam))
         self.assertTrue(welfare.fits({"servNm": "영유아보육료 지원"}, kid5, fam))
         self.assertTrue(welfare.fits({"servNm": "청년월세 지원"}, son24, fam))
-        self.assertTrue(welfare.fits({"servNm": "치매노인 가족 휴가제"}, mom45, fam))
+        carer = {"servNm": "치매노인 가족 휴가제"}
+        self.assertFalse(welfare.fits(carer, mom45, {"household": [], "members": [mom45]}))
+        self.assertTrue(welfare.fits(carer, mom45, {"household": [], "members": [
+            mom45, {"name": "할머니", "age": 80, "conditions": ["치매"]}]}))
+        # 두 번째 실제 결과 검토(2026-12-01)
+        self.assertFalse(welfare.fits({"servNm": "아가와 엄마를 위한 무료 공익보험(우체국 엄마보험)"}, son9, fam))
+        self.assertFalse(welfare.fits({"servNm": "첫만남이용권"}, kid5, fam))
+        grandma = {"name": "할머니", "age": 78, "conditions": ["고혈압", "당뇨", "무릎 관절통"]}
+        self.assertFalse(welfare.fits({"servNm": "직장인 든든한 점심밥"}, grandma, fam))
+        bp = {"servNm": "고혈압·당뇨병 등록관리사업"}
+        self.assertFalse(welfare.fits(bp, mom45, fam))
+        self.assertTrue(welfare.fits(bp, grandma, fam))
+        self.assertTrue(welfare.fits({"servNm": "치매조기검진"}, grandma, fam))
+        self.assertTrue(welfare.fits({"servNm": "암검진사업"}, mom45, fam))
 
     def test_welfare_rank_specific_before_broad(self):
         rows = [{"servId": "A", "servNm": "긴급돌봄 지원사업", "inqNum": "900",
