@@ -22,13 +22,14 @@ def _dgk_flat(items):
     return json.dumps({"header": {"resultCode": "00"}, "body": {"items": items, "totalCount": len(items)}}, ensure_ascii=False)
 
 
+# 허가정보 08 버전 실제 응답 모양(2026-12-01 확인): 성분은 ITEM_INGR_NAME 에 영어로, '/' 로 구분
 PERMIT = {
-    "판콜에이": "[M040702]아세트아미노펜|[M040424]클로르페니라민말레산염|[M040205]dl-메틸에페드린염산염",
-    "울트라셋이알서방정": "[M040702]아세트아미노펜|[M223230]트라마돌염산염",
-    "노바스크정5밀리그램": "[M040535]암로디핀베실산염",
-    "다이아벡스정500밀리그램": "[M040538]메트포르민염산염",
-    "리피토정10밀리그램": "[M223355]아토르바스타틴칼슘수화물",
-    "아스피린프로텍트정100밀리그램": "[M040416]아스피린",
+    "판콜에이": "Acetaminophen/Anhydrous Caffeine/Chlorpheniramine Maleate/Guaifenesin/Pentoxyverine Citrate/Phenylephrine Hydrochloride",
+    "울트라셋이알서방정": "Acetaminophen/Acetaminophen/Tramadol Hydrochloride/Tramadol Hydrochloride",
+    "노바스크정5밀리그램": "Amlodipine Besylate",
+    "다이아벡스정500밀리그램": "Metformin Hydrochloride",
+    "리피토정10밀리그램": "Atorvastatin Calcium Hydrate",
+    "아스피린프로텍트정100밀리그램": "Aspirin",
 }
 
 
@@ -82,10 +83,10 @@ def fake_fetch(url: str, params: dict) -> str:
         return _dgk({"item": [{"t6": "o 한파주의보 : 서울, 경기도(가평, 양평)\no 건조주의보 : 강원도(강릉)"}]})
     if "getDrugPrdtPrmsnInq" in url:
         name = p.get("item_name", "")
-        rows = [{"ITEM_SEQ": str(i), "ITEM_NAME": k, "MAIN_ITEM_INGR": v} for i, (k, v) in enumerate(PERMIT.items())
+        rows = [{"ITEM_SEQ": str(i), "ITEM_NAME": k, "ITEM_INGR_NAME": v} for i, (k, v) in enumerate(PERMIT.items())
                 if name.replace(" ", "") in k]
         if name == "판콜에이":
-            rows.append({"ITEM_SEQ": "99", "ITEM_NAME": "판콜에이내복액", "MAIN_ITEM_INGR": PERMIT["판콜에이"]})
+            rows.append({"ITEM_SEQ": "99", "ITEM_NAME": "판콜에이내복액", "ITEM_INGR_NAME": PERMIT["판콜에이"]})
         return _dgk_flat(rows)
     if "getDrbEasyDrugList" in url:
         if p.get("itemName") == "판콜에이":

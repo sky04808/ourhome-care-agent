@@ -90,6 +90,30 @@ def _note_dur_sample(rows):
     return "제품명 예시: " + " | ".join(str(r.get("ITEM_NAME", "")) for r in rows[:3])
 
 
+def _dur_probe(op: str, extra: dict) -> Callable[[DataClient, str], list[dict]]:
+    """DUR 검색 조건 시험: 조건이 먹히면 그 품목만, 무시되면 엉뚱한 앞쪽 품목이 나온다."""
+    def fn(c: DataClient, d: str) -> list[dict]:
+        params = {**datagokr._key(), "type": "json", "numOfRows": 3, "pageNo": 1, **extra}
+        text = c.get("mfds", f"{config.DUR_BASE}/{op}", params, check=lambda t: datagokr._json_items(t, "DUR 시험"))
+        return datagokr._json_items(text, "DUR 시험")
+    return fn
+
+
+def _note_probe(rows):
+    return " | ".join(f"{x.get('ITEM_SEQ')} {x.get('ITEM_NAME')} [{x.get('INGR_NAME') or x.get('INGR_KOR_NAME')}]"
+                      for x in rows[:3])
+
+
+ODSN = "getOdsnAtentInfoList03"  # 노인주의
+DUR_PROBES = [
+    ("이름 앞부분 '페니라민정'", ODSN, {"itemName": "페니라민정"}),
+    ("이름 전체 '페니라민정(클로르페니라민말레산염)'", ODSN, {"itemName": "페니라민정(클로르페니라민말레산염)"}),
+    ("itemSeq=196800036(판콜에이내복액)", ODSN, {"itemSeq": "196800036"}),
+    ("item_seq=196800036", ODSN, {"item_seq": "196800036"}),
+    ("ingrCode=D000893(클로르페니라민)", ODSN, {"ingrCode": "D000893"}),
+    ("DUR품목정보 getDurPrdlstInfoList03 판콜에이내복액", "getDurPrdlstInfoList03", {"itemName": "판콜에이내복액"}),
+]
+
 CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callable[[list[dict]], str] | None]] = [
     ("NEIS 학교기본정보", lambda c, d: [_first_school(c)], ["SD_SCHUL_CODE", "SCHUL_NM", "ORG_RDNMA"],
      lambda r: f"{r[0].get('SCHUL_NM')} {r[0].get('SD_SCHUL_CODE')}"),
@@ -128,6 +152,7 @@ CHECKS: list[tuple[str, Callable[[DataClient, str], list[dict]], Fields, Callabl
     # 제품명 조건 없이 앞쪽 3건: 응답 자체가 비는지, 제품명이 어떤 모양인지 본다
     *[(f"DUR {k}(조건 없음)", (lambda k: lambda c, d: datagokr.dur(c, k, None, rows=3))(k), ["ITEM_NAME"],
        _note_dur_sample) for k in ("병용금기", "노인주의", "효능군중복")],
+    *[(f"DUR 노인주의 시험: {label}", _dur_probe(op, extra), [], _note_probe) for label, op, extra in DUR_PROBES],
     ("복지 중앙부처(노년 78세)", lambda c, d: datagokr.welfare_central(c, "006", None, 78),
      ["servId", "servNm", "servDgst", "inqNum", "jurMnofNm", "onapPsbltYn", "servDtlLink"], None),
     *[(f"복지 지자체({GU}, {v})", (lambda v: lambda c, d: _local(c, v))(v),

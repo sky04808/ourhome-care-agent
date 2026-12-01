@@ -97,6 +97,24 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(medicine.base_name("Anhydrous Caffeine"), "caffeine")
         self.assertEqual(medicine.base_name("트라마돌염산염"), "트라마돌")
 
+    def test_korean_display_names(self):
+        self.assertEqual(medicine.display_name("Acetaminophen"), "아세트아미노펜")
+        self.assertEqual(medicine.display_name("Chlorpheniramine Maleate"), "클로르페니라민")
+        self.assertEqual(medicine.display_name("Atorvastatin Calcium Hydrate"), "아토르바스타틴")
+        self.assertEqual(medicine.display_name("Somethingnew"), "Somethingnew")
+        self.assertEqual(medicine.base_name("아토르바스타틴칼슘수화물"), "아토르바스타틴")
+
+    def test_welfare_target_filter(self):
+        disabled_only = {"servId": "A", "trgterIndvdlArray": "장애인,저소득"}
+        income_only = {"servId": "B", "trgterIndvdlArray": "저소득"}
+        open_all = {"servId": "C", "trgterIndvdlNmArray": ""}
+        grandma, fam3 = {"name": "할머니", "age": 78}, {"household": []}
+        kid, fam4 = {"name": "아이", "age": 10, "household": ["발달장애"]}, {"household": ["장애인"]}
+        self.assertFalse(welfare.fits_target(disabled_only, grandma, fam3))
+        self.assertTrue(welfare.fits_target(income_only, grandma, fam3))
+        self.assertTrue(welfare.fits_target(open_all, grandma, fam3))
+        self.assertTrue(welfare.fits_target(disabled_only, kid, fam4))
+
     def test_welfare_new_window(self):
         self.assertTrue(welfare.is_new("20261201", "2026-12-08"))
         self.assertTrue(welfare.is_new("20261208", "2026-12-08"))
@@ -205,7 +223,7 @@ class CheckApisTests(unittest.TestCase):
         lines, report = check_apis.run_checks(client, "2026-12-08")
         self.assertEqual(len(lines), len(check_apis.CHECKS))
         self.assertFalse([ln for ln in lines if ln.startswith("[ERR]")], lines)
-        self.assertIn("아세트아미노펜", report[f"식약처 허가정보({check_apis.OTC})"]["sample"]["MAIN_ITEM_INGR"])
+        self.assertIn("Acetaminophen", report[f"식약처 허가정보({check_apis.OTC})"]["sample"]["ITEM_INGR_NAME"])
 
     def test_missing_field_is_flagged(self):
         tmp = Path(tempfile.mkdtemp())
