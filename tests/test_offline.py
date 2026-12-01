@@ -547,6 +547,11 @@ class LooseInputTests(Base):
         with self.assertRaisesRegex(ValueError, "연-월-일"):
             tools.check_school_meal("2026-13-45", 3)
 
+    def test_medicine_question_without_family(self):
+        r = tools.check_medicine(otc_name="판콜에이")
+        self.assertEqual(r["errors"], [])
+        self.assertTrue(any("효능" in t for t in self.texts(r)))
+
     def test_server_passes_guidance_to_model(self):
         from mcp.server.mcpserver.exceptions import ToolError
         from ourhome import server
