@@ -146,7 +146,10 @@ def main() -> None:
     if a.action == "brief":
         tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="auto")
         for name, fn, kw in (region_calls(base, a.region, a.school) if a.region else calls(base)):
-            print("\n".join(brief_lines(name, fn(**kw))))
+            try:
+                print("\n".join(brief_lines(name, fn(**kw))))
+            except ValueError as e:  # 도구가 되묻는 경우(예: 시·군·구 없이 '대구'만): 멈추지 않고 질문을 보여 준다
+                print(f"\n=== {name} ===\n❓ 되물음: {e}")
 
 
 if __name__ == "__main__":
