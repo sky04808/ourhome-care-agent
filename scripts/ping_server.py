@@ -70,6 +70,10 @@ async def run(url: str, family: int, date: str | None) -> int:
                     print(f"[ERR] {name} {args}: {type(e).__name__}: {e}")
                     problems += 1
                     continue
+                except asyncio.CancelledError:  # 서버나 중간 프록시가 연결을 끊음(응답 시간 제한 등)
+                    print(f"[ERR] {name} {args}: 연결이 끊겼어요({time.monotonic() - t0:.0f}초). "
+                          "서버 로그와 응답 시간 제한을 확인해 주세요.")
+                    return problems + 1
                 sec = time.monotonic() - t0
                 data = summarize(res)
                 items, errors = data.get("items", []), data.get("errors", [])

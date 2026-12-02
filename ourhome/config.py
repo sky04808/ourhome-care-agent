@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 SNAPSHOT_DIR = ROOT / "snapshots"
-CACHE_DIR = ROOT / "cache"
+# 서버에 따라 앱 폴더에 쓰지 못할 수 있어서 바꿀 수 있게 둔다(못 쓰면 client 가 임시 폴더로 옮김)
+CACHE_DIR = Path(os.environ.get("OURHOME_CACHE_DIR") or ROOT / "cache")
 
 # 한국은 서머타임이 없어 UTC+9 고정으로 충분하다. (윈도우는 시간대 DB가 없어 ZoneInfo 를 쓰지 않음)
 KST = dt.timezone(dt.timedelta(hours=9), "KST")

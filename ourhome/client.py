@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -21,6 +23,8 @@ from typing import Callable
 import requests
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 SECRET_PARAMS = {"serviceKey", "KEY"}
 # 복지 API는 8초 안에 답하지 않는 경우가 있었다(2026-12-01 종로구 ReadTimeout)
@@ -114,6 +118,14 @@ def _http_get(url: str, params: dict) -> str:
     raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")
 
 
+def _write_json(target: Path, record: dict) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # 동시에 여러 요청이 같은 파일을 쓰더라도 반쯤 쓴 파일을 읽지 않도록 임시 파일에 쓴 뒤 바꿔 끼운다
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, target)
+
+
 class DataClient:
     def __init__(self, as_of: str, mode: str | None = None, fetcher: Fetcher | None = None,
                  snapshot_root: Path | None = None, cache_root: Path | None = None,
@@ -181,10 +193,20 @@ class DataClient:
             "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "body": body,
         }
-        target = snap if self.mode == "record" else cached
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # 동시에 여러 요청이 같은 파일을 쓰더라도 반쯤 쓴 파일을 읽지 않도록 임시 파일에 쓴 뒤 바꿔 끼운다
-        tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, target)
+        if self.mode == "record":
+            _write_json(snap, record)  # 기준일 저장본은 꼭 남아야 하므로 실패하면 그대로 알린다
+            return body
+        try:
+            _write_json(cached, record)
+        except OSError as e:
+            # 배포 서버에서 앱 폴더가 읽기 전용이면 임시 폴더로 옮긴다. 거기도 안 되면 캐시 없이 답한다.
+            # (당일 캐시는 호출을 아끼는 용도일 뿐이라, 못 써도 답은 그대로 나가야 한다)
+            fallback = Path(tempfile.gettempdir()) / "ourhome-cache" / self.cache_dir.name
+            if self.cache_dir != fallback:
+                log.warning("캐시 폴더에 쓸 수 없어 임시 폴더로 옮겨요: %s (%s)", self.cache_dir, e)
+                self.cache_dir = fallback
+                try:
+                    _write_json(fallback / cached.relative_to(cached.parents[1]), record)
+                except OSError as e2:
+                    log.warning("임시 폴더에도 캐시를 쓸 수 없어 캐시 없이 답해요: %s", e2)
         return body

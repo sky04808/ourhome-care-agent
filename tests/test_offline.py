@@ -328,6 +328,39 @@ class SnapshotTests(unittest.TestCase):
             self.assertNotIn("<", reason)
 
 
+class ReadOnlyCacheTests(unittest.TestCase):
+    """배포 서버에서 앱 폴더에 쓸 수 없어도 도구는 답해야 한다(2026-12-03 Cloudtype 첫 배포)."""
+
+    def test_cache_write_failure_still_answers(self):
+        import tempfile as tf
+        from pathlib import Path
+        from ourhome import client as client_mod
+
+        root = Path(tf.mkdtemp())
+        real = client_mod._write_json
+        tmp_root = Path(tf.gettempdir()) / "ourhome-cache"
+
+        def only_tmp(target, record):
+            if tmp_root not in target.parents:
+                raise PermissionError(13, "Read-only file system")
+            real(target, record)
+        client_mod._write_json = only_tmp
+        try:
+            c = client_mod.DataClient("2026-12-03", mode="live", fetcher=lambda u, p: "BODY",
+                                      snapshot_root=root / "snap", cache_root=root / "cache")
+            self.assertEqual(c.get("neis", "https://x/a", {"q": 1}), "BODY")
+            self.assertEqual(c.cache_dir.parent, tmp_root)
+
+            def nowhere(target, record):
+                raise PermissionError(13, "Read-only file system")
+            client_mod._write_json = nowhere
+            c2 = client_mod.DataClient("2026-12-03", mode="live", fetcher=lambda u, p: "BODY2",
+                                       snapshot_root=root / "snap", cache_root=root / "cache2")
+            self.assertEqual(c2.get("neis", "https://x/b", {"q": 2}), "BODY2")
+        finally:
+            client_mod._write_json = real
+
+
 class FindSchoolTests(unittest.TestCase):
     def client(self):
         tmp = Path(tempfile.mkdtemp())
