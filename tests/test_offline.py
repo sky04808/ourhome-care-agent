@@ -1129,3 +1129,37 @@ class RegionSpellingAuditTests(unittest.TestCase):
         rep = check_regions.audit()
         self.assertEqual(rep["problems"], {})
         self.assertEqual(rep["counts"]["정식: 맞음"], 256)
+
+
+class WelfareHouseholdWordsTests(Base):
+    """'한부모가정'·'장애아동'·'기초수급'처럼 사람들이 쓰는 말도 대상 특성으로 알아듣고, 임신이면 임신·출산도 찾는다."""
+
+    def test_words_map_to_target_codes(self):
+        from ourhome.rules import welfare
+        cases = {"한부모가정": "060", "조손가정": "060", "장애아동": "040", "기초수급": "050", "차상위계층": "050",
+                 "다문화가정": "010", "북한이탈주민": "010", "국가유공자": "030", "다자녀가구": "020"}
+        for word, code in cases.items():
+            self.assertEqual(welfare.target_code({"household": [word]}, {}), code, word)
+        self.assertIsNone(welfare.target_code({"household": ["맞벌이"]}, {}))
+
+    def test_pregnant_also_searches_pregnancy_code(self):
+        from ourhome.rules import welfare
+        self.assertEqual(welfare.life_codes({"age": 32, "household": ["임신 중"]}), ["004", "007"])  # 청년 + 임신·출산
+        sent = []
+
+        def fetch(url, params):
+            if "NationalWelfarelistV001" in url:
+                sent.append(params.get("lifeArray"))
+            return fake_fetch(url, params)
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch, snapshot_root=self.tmp / "s4",
+                                                    cache_root=self.tmp / "c4")
+        tools.find_family_support(members=[{"name": "엄마", "age": 32, "household": ["임신"]}], region="서울 종로구")
+        self.assertEqual(sent, ["004", "007"])
+
+    def test_many_ages_and_words_never_crash(self):
+        from scripts.check_tools import HOUSEHOLD_WORDS
+        for word in HOUSEHOLD_WORDS:
+            for age in (0, 5, 6, 12, 13, 18, 19, 34, 35, 64, 65, 120):
+                r = tools.find_family_support(members=[{"name": "가족", "age": age, "household": [word]}],
+                                              region="서울 종로구")
+                self.assertIn("items", r)
