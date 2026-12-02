@@ -140,17 +140,21 @@ def kma_warning_status(client: DataClient) -> list[dict]:
 
 
 # --- 식약처 -----------------------------------------------------------------
+# 식약처 약 검색어에 있으면 서버가 'System Error'를 내는 글자(2026-12-02 실제 점검: '%' 9건, 작은따옴표 1건)
+_BAD_QUERY_CHARS = re.compile(r"[%'’‘]")
+
+
 def _drug_query(name: str) -> str:
-    """식약처 약 검색어로 보낼 이름. 이름에 '%'가 있으면 식약처 서버가 'System Error'를 낸다
+    """식약처 약 검색어로 보낼 이름. 이름에 '%'나 작은따옴표가 있으면 식약처 서버가 'System Error'를 낸다
     (2026-12-02 실제 400개 점검: 실패 9건이 모두 '1%', '0.7%' 같은 이름). 검색은 이름 일부로도 찾으므로
     '%'로 나뉜 조각 중 괄호 밖 글자가 가장 긴 조각만 보낸다
     ('라미실덤겔1%(테르비나핀)' → '라미실덤겔1', '5%포도당키트주사' → '포도당키트주사'). 고르는 일은 원래 이름으로 한다."""
     name = (name or "").strip()
-    if "%" not in name:
+    if not _BAD_QUERY_CHARS.search(name):
         return name
-    parts = [p.strip() for p in name.split("%")]
+    parts = [p.strip() for p in _BAD_QUERY_CHARS.split(name)]
     best = max(parts, key=lambda p: len(re.sub(r"\([^()]*\)", "", p)))
-    return best if len(re.sub(r"\([^()]*\)", "", best)) >= 2 else name.replace("%", "")
+    return best if len(re.sub(r"\([^()]*\)", "", best)) >= 2 else _BAD_QUERY_CHARS.sub("", name)
 
 
 def easy_drug(client: DataClient, name: str) -> list[dict]:

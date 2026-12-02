@@ -1078,6 +1078,9 @@ class PercentDrugNameTests(Base):
         self.assertEqual(_drug_query("라미실덤겔1%(테르비나핀)"), "라미실덤겔1")
         self.assertEqual(_drug_query("타이레놀정500밀리그람"), "타이레놀정500밀리그람")
         self.assertEqual(_drug_query("5%포도당키트주사"), "포도당키트주사")  # 앞 조각이 너무 짧으면 긴 조각으로
+        q = _drug_query("마더스염화리소짐정90밀리그램(염화리소짐)(수출명:Mother's Lysozyme tablet 90mg)(수출용)")
+        self.assertNotIn("'", q)
+        self.assertTrue(q.startswith("마더스염화리소짐정90밀리그램"))
 
     def test_percent_name_found_and_server_error_falls_through(self):
         sent = []
