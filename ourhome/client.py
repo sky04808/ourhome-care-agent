@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -74,6 +75,15 @@ Fetcher = Callable[[str, dict], str]
 Checker = Callable[[str], object]
 
 
+_ERR_TAG = re.compile(r"<(?:errMsg|returnAuthMsg|returnReasonCode)>\s*([^<]+?)\s*</")
+
+
+def _api_error_code(body: str) -> str:
+    """공공데이터포털 오류 응답(XML)에서 오류 이름만 뽑는다. 예: LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"""
+    found = [m for m in _ERR_TAG.findall(body or "") if m.upper() != "SERVICE ERROR"]
+    return next((m for m in found if "_" in m), found[0] if found else "")
+
+
 def _http_get(url: str, params: dict) -> str:
     last_err: Exception | None = None
     for attempt in range(2):
@@ -84,14 +94,21 @@ def _http_get(url: str, params: dict) -> str:
             return r.text
         except requests.RequestException as e:  # 한 번만 다시 시도
             last_err = e
-            time.sleep(0.5 * (attempt + 1))
+            limited = getattr(getattr(e, "response", None), "status_code", None) == 429
+            time.sleep(1.5 if limited else 0.5 * (attempt + 1))  # 초당 한도면 조금 쉬었다가
     resp = getattr(last_err, "response", None)
     if resp is not None:
         body = " ".join((resp.text or "").split())
         for k in SECRET_PARAMS:  # 응답에 키가 되돌아오는 경우를 대비해 가린다
             if params.get(k):
                 body = body.replace(str(params[k]), "***")
-        detail = f"HTTP {resp.status_code}" + (f": {body[:150]}" if body else "")
+        code = _api_error_code(body)
+        if resp.status_code == 429 or "LIMITED_NUMBER" in code:
+            # 공공데이터포털 이용 한도. 사용자 안내 문장에 XML 이 그대로 나가지 않게 짧게 쓴다.
+            when = "1초당" if "PER_SECOND" in code else "하루"
+            detail = f"기관 API {when} 이용 한도 초과, HTTP {resp.status_code}" + (f" {code}" if code else "")
+        else:
+            detail = f"HTTP {resp.status_code}" + (f": {body[:150]}" if body else "")
     else:
         detail = type(last_err).__name__
     raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")
