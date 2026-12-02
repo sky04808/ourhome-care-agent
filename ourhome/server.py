@@ -123,6 +123,49 @@ def port() -> int:
     return int(os.environ.get("PORT") or os.environ.get("OURHOME_PORT") or 8000)
 
 
+# 서버가 켜질 때와 날짜가 바뀔 때 테스트 가족 1~4의 오늘 조회를 미리 받아 당일 캐시에 담아 둔다.
+# 복지 API 는 서버에서 한 번에 15~60초 걸릴 때가 있어, 심사위원의 첫 질문에도 빠짐없이 바로 답하게 한다.
+# (12/8 처럼 as_of 를 넘기는 질문은 기준일 저장본으로 답하므로 이것과 상관없다) OURHOME_WARMUP=0 이면 끔.
+WARMUP_CALLS = [(tools.check_school_meal, {}), (tools.check_air_weather, {}), (tools.check_medicine, {}),
+                (tools.find_family_support, {})]
+WARMUP_EXTRA = [(tools.check_medicine, {"family_id": 3, "otc_name": "판콜에이", "member_name": "할머니"})]
+
+
+def warm_up_once() -> int:
+    """테스트 가족 1~4 조회를 한 번 돌린다. 실패는 무시하고(로그만) 몇 개를 돌렸는지 돌려준다."""
+    done = 0
+    jobs = [(fn, {"family_id": f, **kw}) for f in (1, 2, 3, 4) for fn, kw in WARMUP_CALLS] + WARMUP_EXTRA
+    for fn, kw in jobs:
+        try:
+            fn(**kw)
+            done += 1
+        except Exception as e:  # noqa: BLE001  # 미리 받기는 답에 영향을 주지 않는다
+            log.info("미리 받기 %s %s 건너뜀: %s", getattr(fn, "__name__", fn), kw, type(e).__name__)
+    return done
+
+
+def _warm_up_loop() -> None:
+    import time
+    last = None
+    time.sleep(5)  # 서버가 먼저 뜨게
+    while True:
+        today = config.today_kst()
+        if today != last:
+            n = warm_up_once()
+            log.info("미리 받기 %s: %d건", today, n)
+            last = today
+            time.sleep(120)  # 늦게 끝나는 복지 호출이 캐시에 담기도록 한 번 더
+            warm_up_once()
+        time.sleep(600)
+
+
+def start_warm_up() -> None:
+    if os.environ.get("OURHOME_WARMUP", "1") == "0":
+        return
+    import threading
+    threading.Thread(target=_warm_up_loop, name="warmup", daemon=True).start()
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--stdio", action="store_true", help="표준입출력으로 실행(로컬 테스트)")
@@ -130,6 +173,7 @@ def main() -> None:
     if args.stdio:
         server.run("stdio")
         return
+    start_warm_up()
     server.run("streamable-http",
                host=os.environ.get("OURHOME_HOST", "0.0.0.0"),
                port=port(),
