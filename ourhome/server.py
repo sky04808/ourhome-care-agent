@@ -110,10 +110,12 @@ def find_family_support(as_of: str | None = None, family_id: int | str | None = 
 async def health(request):
     """배포 확인용. 키 값은 내보내지 않고 들어 있는지만 알려 준다."""
     from starlette.responses import JSONResponse
+
+    from .client import cache_status as client_cache_status
     snaps = sorted(d.name for d in config.SNAPSHOT_DIR.iterdir() if d.is_dir()) if config.SNAPSHOT_DIR.exists() else []
     return JSONResponse({"ok": True, "today_kst": config.today_kst(), "snapshot_mode": config.snapshot_mode(),
                          "snapshots": snaps, "neis_key_set": bool(config.neis_key()),
-                         "data_go_kr_key_set": bool(config.data_go_kr_key())})
+                         "data_go_kr_key_set": bool(config.data_go_kr_key()), **client_cache_status()})
 
 
 def port() -> int:

@@ -120,6 +120,20 @@ def _http_get(url: str, params: dict) -> str:
     raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")
 
 
+_SHARED_CACHE_FALLBACK: dict[str, Path] = {}
+
+
+def cache_status() -> dict:
+    """/health 용: 오늘 캐시가 어디에 몇 개 있는지(배포 서버에서 캐시가 쌓이는지 확인)."""
+    base = _SHARED_CACHE_FALLBACK.get("dir") or config.CACHE_DIR
+    today = base / config.today_kst()
+    try:
+        files = sum(1 for _ in today.rglob("*.json")) if today.exists() else 0
+    except OSError:
+        files = -1
+    return {"cache_dir": "임시 폴더" if "dir" in _SHARED_CACHE_FALLBACK else "앱 폴더", "cached_today": files}
+
+
 def _write_json(target: Path, record: dict) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     # 동시에 여러 요청이 같은 파일을 쓰더라도 반쯤 쓴 파일을 읽지 않도록 임시 파일에 쓴 뒤 바꿔 끼운다
@@ -136,7 +150,10 @@ class DataClient:
         self.mode = (mode or config.snapshot_mode()).lower()
         self.fetcher = fetcher or _http_get
         self.snapshot_dir = (snapshot_root or config.SNAPSHOT_DIR) / as_of
-        self.cache_dir = (cache_root or config.CACHE_DIR) / config.today_kst()
+        # 앞선 요청이 앱 폴더에 쓰지 못해 임시 폴더로 옮겼다면, 새 요청도 그 폴더에서 찾고 쓴다
+        base = cache_root or _SHARED_CACHE_FALLBACK.get("dir") or config.CACHE_DIR
+        self.cache_dir = base / config.today_kst()
+        self._cache_root_given = cache_root is not None
         self._memo: dict[str, str] = {}
         self.live_fallback = live_fallback
         # True 면 저장본·캐시·이미 받은 응답만 쓰고 새로 부르지 않는다(도구 응답 시간 상한, tools._prefetch)
@@ -211,6 +228,8 @@ class DataClient:
             if self.cache_dir != fallback:
                 log.warning("캐시 폴더에 쓸 수 없어 임시 폴더로 옮겨요: %s (%s)", self.cache_dir, e)
                 self.cache_dir = fallback
+                if not self._cache_root_given:  # 이후 모든 요청이 같은 곳을 보게(2026-12-03: 요청마다 따로 옮겨 캐시를 못 찾음)
+                    _SHARED_CACHE_FALLBACK["dir"] = fallback.parent
                 try:
                     _write_json(fallback / cached.relative_to(cached.parents[1]), record)
                 except OSError as e2:

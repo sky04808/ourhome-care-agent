@@ -360,6 +360,37 @@ class ReadOnlyCacheTests(unittest.TestCase):
         finally:
             client_mod._write_json = real
 
+    def test_fallback_cache_is_found_by_next_request(self):
+        """한 요청이 임시 폴더로 옮겨 저장하면, 다음 요청도 그 저장분을 찾아 다시 부르지 않는다."""
+        import tempfile as tf
+        from pathlib import Path
+        from ourhome import client as client_mod, config as cfg
+
+        real, old_dir = client_mod._write_json, cfg.CACHE_DIR
+        tmp_root = Path(tf.gettempdir()) / "ourhome-cache"
+        cfg.CACHE_DIR = Path(tf.mkdtemp()) / "readonly"
+
+        def only_tmp(target, record):
+            if tmp_root not in target.parents:
+                raise PermissionError(13, "Read-only file system")
+            real(target, record)
+        client_mod._write_json = only_tmp
+        calls = []
+        uniq = __import__("uuid").uuid4().hex  # 임시 폴더는 테스트끼리 같이 쓰므로 매번 다른 요청으로
+
+        def fetch(u, p):
+            calls.append(u)
+            return "BODY"
+        try:
+            for _ in range(2):
+                c = client_mod.DataClient("2026-12-03", mode="live", fetcher=fetch, snapshot_root=Path(tf.mkdtemp()))
+                self.assertEqual(c.get("neis", "https://x/shared", {"q": uniq}), "BODY")
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(client_mod.cache_status()["cache_dir"], "임시 폴더")
+        finally:
+            client_mod._write_json, cfg.CACHE_DIR = real, old_dir
+            client_mod._SHARED_CACHE_FALLBACK.clear()
+
 
 class FindSchoolTests(unittest.TestCase):
     def client(self):
