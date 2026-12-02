@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -60,6 +61,9 @@ def request_key(url: str, params: dict) -> str:
 # 미세먼지·예보·특보처럼 그날 아침 값이어야 하는 것은 실시간으로 대신하지 않는다(다른 날 값이 섞이므로).
 DATELESS_SOURCES = {"mfds", "neis", "welfare", "kasi"}
 DATELESS_URL_PARTS = ("MsrstnInfoInqireSvc",)
+# 기관이 늦을 때 최근 며칠 안의 같은 조회로 대신 답해도 되는 자료(복지 목록·상세는 자주 바뀌지 않음)
+RECENT_COPY_SOURCES = {"welfare"}
+RECENT_COPY_DAYS = 7
 
 def clean_rows(items) -> list[dict]:
     """기관 응답의 항목을 '글자 값만 있는 dict 목록'으로 맞춘다.
@@ -158,6 +162,7 @@ class DataClient:
         self.live_fallback = live_fallback
         # True 면 저장본·캐시·이미 받은 응답만 쓰고 새로 부르지 않는다(도구 응답 시간 상한, tools._prefetch)
         self.no_new_calls = False
+        self.stale_days: dict[str, int] = {}  # 최근 저장본으로 대신 답한 자료와 며칠 전 것인지
 
     @property
     def replaying(self) -> bool:
@@ -187,6 +192,24 @@ class DataClient:
         return text
 
 
+    def _recent_copy(self, source: str, key: str) -> str | None:
+        """복지 목록은 하루이틀 사이 거의 바뀌지 않는다. 기관이 늦거나 실패하면 최근 7일 안에 받아 둔 같은 조회를 쓰고,
+        어느 날 자료인지 stale_days 에 남긴다(답에 '며칠 전 자료'라고 알린다). 그 밖의 자료(날씨·급식 등)는 쓰지 않는다."""
+        if source not in RECENT_COPY_SOURCES:
+            return None
+        today = dt.date.fromisoformat(config.today_kst())
+        base = self.cache_dir.parent
+        for back in range(1, RECENT_COPY_DAYS + 1):
+            day = (today - dt.timedelta(days=back)).isoformat()
+            f = base / day / f"{key}.json"
+            try:
+                body = json.loads(f.read_text(encoding="utf-8"))["body"]
+            except (OSError, ValueError, KeyError):
+                continue
+            self.stale_days[source] = max(self.stale_days.get(source, 0), back)
+            return body
+        return None
+
     def _get_uncached(self, source: str, key: str, url: str, params: dict, check: Checker | None,
                       cache_key: str | None = None) -> str:
         snap = self.snapshot_dir / f"{key}.json"
@@ -205,8 +228,17 @@ class DataClient:
                 pass  # 깨진 캐시 파일은 무시하고 새로 받는다
 
         if self.no_new_calls:
+            recent = self._recent_copy(source, key)
+            if recent is not None:
+                return recent
             raise DataUnavailable(source, "기관 응답이 늦어 이번 답에서는 뺐어요")
-        body = self.fetcher(url, params)
+        try:
+            body = self.fetcher(url, params)
+        except DataUnavailable:
+            recent = self._recent_copy(source, key)
+            if recent is not None:
+                return recent
+            raise
         if check is not None:
             check(body)  # 오류 응답이면 여기서 DataUnavailable 이 나고, 아무것도 저장하지 않는다
         record = {

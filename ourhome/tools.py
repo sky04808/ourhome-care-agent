@@ -736,6 +736,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         names = "·".join(no_age)
         rep.errors.append(f"{names}의 나이를 알려 주시면 맞는 지원을 찾아볼게요.")
     _merge_same_service(rep, searched)
+    if client.stale_days.get("welfare"):
+        rep.errors.append(f"복지 기관 응답이 늦어 일부 지원은 {client.stale_days['welfare']}일 전에 받아 둔 목록으로 안내해요.")
     rep.extra["notice"] = ("나이·가구상황·지역 조건에 맞는 지원 후보예요. 소득 등 세부 선정기준은 판정하지 않으니 "
                            "신청 전에 주민센터나 복지로에서 확인해 주세요.")
     return rep.done()

@@ -537,6 +537,28 @@ class ScenarioTests(Base):
         self.assertEqual(families.test_family(3)["members"][0]["allergies"], ["땅콩"])
 
 
+class RecentCopyTests(unittest.TestCase):
+    def test_slow_welfare_uses_recent_copy_and_says_so(self):
+        """복지 기관이 실패하면 최근 7일 안에 받아 둔 같은 조회로 답하고 며칠 전 것인지 알린다."""
+        import datetime as _dt
+        from ourhome import client as client_mod, config as cfg
+        root = Path(tempfile.mkdtemp())
+        today = cfg.today_kst()
+        yday = (_dt.date.fromisoformat(today) - _dt.timedelta(days=2)).isoformat()
+        c0 = DataClient(yday, mode="live", fetcher=lambda u, p: "OLD", cache_root=root, snapshot_root=root / "s")
+        c0.cache_dir = root / yday
+        self.assertEqual(c0.get("welfare", "https://x/w", {"a": 1}), "OLD")
+
+        def down(u, p):
+            raise DataUnavailable("welfare", "응답 없음 (ReadTimeout)")
+        c = DataClient(today, mode="live", fetcher=down, cache_root=root, snapshot_root=root / "s")
+        self.assertEqual(c.get("welfare", "https://x/w", {"a": 1}), "OLD")
+        self.assertEqual(c.stale_days, {"welfare": 2})
+        with self.assertRaises(DataUnavailable):  # 날씨·급식 같은 자료는 옛 것을 쓰지 않는다
+            c.get("kma", "https://x/w", {"a": 1})
+        self.assertIsNotNone(client_mod.RECENT_COPY_DAYS)
+
+
 class WarmUpTests(Base):
     def test_warm_up_runs_all_test_families_without_crashing(self):
         from ourhome import server as srv
