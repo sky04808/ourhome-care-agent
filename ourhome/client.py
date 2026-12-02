@@ -30,7 +30,9 @@ SECRET_PARAMS = {"serviceKey", "KEY"}
 # 복지 API는 8초 안에 답하지 않는 경우가 있었다(2026-12-01 종로구 ReadTimeout)
 HTTP_TIMEOUT = 15
 # 복지 API는 새벽에 20초 넘게 걸린 적도 많았다(2026-12-02 전국 점검: 시군구 256곳 중 38곳 15초 초과)
-SLOW_TIMEOUT = 30
+# 배포 서버에서는 강남구 지자체 목록 하나가 30초를 넘겨 매번 실패했다(2026-12-03). 가족 지원 찾기는
+# 상한(tools.TOOL_BUDGET) 안에 먼저 답하고 이 호출은 뒤에서 계속 기다리므로, 길게 기다려 캐시에 남게 한다.
+SLOW_TIMEOUT = 60
 
 
 def _timeout(url: str) -> int:
