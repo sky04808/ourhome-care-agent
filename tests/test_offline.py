@@ -300,6 +300,33 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn("bad request", ctx.exception.reason)
         self.assertNotIn("SECRET123", ctx.exception.reason)
 
+    def test_quota_error_is_short_and_readable(self):
+        """공공데이터포털 이용 한도(429)는 XML 대신 짧은 이유로 안내한다."""
+        import requests
+        from ourhome import client as client_mod
+
+        for code, when in [("LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR", "하루"),
+                           ("LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR", "1초당")]:
+            class Resp:
+                status_code = 429
+                text = ('<?xml version="1.0" encoding="UTF-8"?><OpenAPI_ServiceResponse><cmmMsgHeader>'
+                        f'<errMsg>SERVICE ERROR</errMsg><returnAuthMsg>{code}</returnAuthMsg>'
+                        '<returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>')
+
+            def boom(*a, _r=Resp, **k):
+                raise requests.HTTPError(response=_r())
+            orig_get, orig_sleep = client_mod.requests.get, client_mod.time.sleep
+            client_mod.requests.get, client_mod.time.sleep = boom, lambda s: None
+            try:
+                with self.assertRaises(DataUnavailable) as ctx:
+                    client_mod._http_get("https://x/NationalWelfarelistV001", {"serviceKey": "K"})
+            finally:
+                client_mod.requests.get, client_mod.time.sleep = orig_get, orig_sleep
+            reason = ctx.exception.reason
+            self.assertIn(f"{when} 이용 한도 초과", reason)
+            self.assertIn(code, reason)
+            self.assertNotIn("<", reason)
+
 
 class FindSchoolTests(unittest.TestCase):
     def client(self):
