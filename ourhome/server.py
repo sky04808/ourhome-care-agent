@@ -51,7 +51,8 @@ def _run(fn, *args):
         raise ToolError(str(e)) from e
     except Exception as e:  # 마지막 안전망: 모델이 추측으로 채우지 않고 사용자에게 그대로 알리게
         log.exception("도구 %s 처리 중 예상 못 한 오류", getattr(fn, "__name__", fn))
-        raise ToolError("지금 공공데이터 응답을 처리하지 못했어요. 잠시 뒤 다시 물어봐 주세요.") from e
+        # 오류 종류 이름만 덧붙인다(내용·경로는 빼서 키나 내부 정보가 나가지 않게). 배포 서버 진단용
+        raise ToolError(f"지금 공공데이터 응답을 처리하지 못했어요. 잠시 뒤 다시 물어봐 주세요. (오류 종류: {type(e).__name__})") from e
 
 
 server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructions=INSTRUCTIONS, version="0.1.0")
