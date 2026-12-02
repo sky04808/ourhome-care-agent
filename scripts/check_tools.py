@@ -1,7 +1,7 @@
 """도구 4개를 실제 공공데이터로 넓게 불러 보고, 사용자에게 오류처럼 보일 답이 없는지 점검한다(실제 키 필요).
 
     python -m scripts.check_tools            # 전부(공기·날씨 → 지원 → 약 → 급식)
-    python -m scripts.check_tools air        # 하나만: air / welfare / medicine / meal
+    python -m scripts.check_tools air        # 하나만: air / welfare / welfare_codes / medicine / meal
 
 - air: 전국 256개 시·군·구마다 공기·날씨 도구를 실제로 부른다(측정소 거리, 값 없음, 예보 없음).
 - welfare: 시·군·구마다 지자체 복지 목록이 나오는지(이름이 바뀐 곳 포함), 시·도마다 한 곳은 지원 찾기 도구 전체.
@@ -287,7 +287,44 @@ def check_meal(per_kind: int = 2) -> dict:
     return book.dump()
 
 
-CHECKS = {"air": check_air, "welfare": check_welfare, "medicine": check_medicine, "meal": check_meal}
+# --- 복지 코드 조합 ------------------------------------------------------------
+# 사람들이 가구 상황을 적는 여러 말(대상 코드로 바뀌는지 함께 본다)
+HOUSEHOLD_WORDS = ["장애인", "장애아동", "발달장애", "한부모", "한부모가정", "조손가정", "다자녀", "기초수급",
+                   "차상위계층", "저소득층", "다문화가정", "북한이탈주민", "국가유공자", "보훈", "임신"]
+
+
+def check_welfare_codes() -> dict:
+    """생애주기 7개 × 대상 7개(없음 포함) 조합을 실제 API 가 모두 받는지, 그리고 가구 상황 말·나이별로
+    지원 찾기 도구 전체가 멈추지 않는지 본다."""
+    from ourhome.rules import welfare
+    from ourhome.sources import datagokr
+    book = Book("복지 코드 조합")
+    client = _client()
+    reg = regions.complete({"address": "서울 종로구"})
+    for life_name, life in welfare.LIFE_CODES.items():
+        for target_name, target in [("대상 없음", None), *welfare.TARGET_CODES.items()]:
+            label = f"{life_name}×{target_name}"
+            for what, fn in (("중앙", lambda: datagokr.welfare_central(client, life, target, None)),
+                             ("지자체", lambda: datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None))):
+                try:
+                    rows = fn()
+                    book.counts[f"{what} 호출 정상"] += 1
+                    book.counts[f"{what} {'결과 있음' if rows else '0건(조건에 맞는 서비스 없음)'}"] += 1
+                except DataUnavailable as e:
+                    book.problems[f"{what} 호출 실패"].append(f"{label} → {e}")
+        print(f"  복지 코드 {life_name}")
+    for word in HOUSEHOLD_WORDS:
+        for age in (0, 4, 9, 15, 24, 40, 70, 95):
+            label = f"{age}세 {word}"
+            how, out = _call(tools.find_family_support, members=[{"name": "엄마" if age >= 19 else "딸", "age": age,
+                                                                 "household": [word]}], region="서울 종로구")
+            book.note(label, how, out)
+        print(f"  가구 상황 {word}")
+    return book.dump()
+
+
+CHECKS = {"air": check_air, "welfare": check_welfare, "welfare_codes": check_welfare_codes,
+          "medicine": check_medicine, "meal": check_meal}
 
 
 def main() -> None:

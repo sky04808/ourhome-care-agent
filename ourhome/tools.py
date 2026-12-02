@@ -583,6 +583,70 @@ def _merge_same_service(rep: Report, searched: list[str]) -> None:
     rep.items = out
 
 
+def _support_for(client: DataClient, rep: Report, reg: dict, date: str, seen: set[str],
+                 m: dict, fam: dict, life: str, target: str | None) -> None:
+    """한 구성원·한 생애주기 코드로 지자체·중앙부처 지원을 찾아 rep 에 더한다."""
+    # 지자체: 우리 동네 서비스(새 지원 판정 포함)
+    if reg.get("ctpv") and reg.get("sgg"):
+        try:
+            # 나이(age) 조건은 넣지 않는다: 2026-12-01 실제 호출에서 강남구 노년 4건이 age=78 을 더하면 0건이 됨
+            raw: list[dict] = []
+            for ctpv, sgg in reg.get("welfare_names") or [(reg["ctpv"], reg["sgg"])]:
+                raw = datagokr.welfare_local(client, ctpv, sgg, life, target, None)
+                if raw:  # 이름이 바뀐 지역은 옛 이름으로 한 번 더 찾는다
+                    break
+            local = welfare.rank([s for s in raw if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
+            # 새 지원은 목록의 최종수정일(lastModYmd)로 먼저 고르고, 상세조회는 보여 줄 것만 부른다
+            new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
+            others = [s for s in local if s not in new_ones]
+            picked = []
+            for group, limit in ((new_ones, None), (others, welfare.TOP_PER_MEMBER)):
+                count = 0
+                for s in group[:LOCAL_DETAIL_LIMIT]:
+                    if limit is not None and count >= limit:
+                        break
+                    try:
+                        det = datagokr.welfare_local_detail(client, s["servId"])
+                    except DataUnavailable as e:  # 상세만 실패하면 목록 정보로 보여 준다
+                        rep.fail(e, "지자체 복지서비스 상세(신청 방법·기간)")
+                        det = {}
+                    if not welfare.in_period(det.get("enfcBgngYmd", ""), det.get("enfcEndYmd", ""), date):
+                        continue
+                    new = welfare.is_new(s.get("lastModYmd") or det.get("lastModYmd", ""), date)
+                    picked.append((s, det, new))
+                    count += 1
+            for s, det, new in picked:
+                key = f"{m['name']}:{s['servId']}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                how = medicine.short(det.get("aplyMtdCn") or s.get("aplyMtdNm", ""), 80)
+                rep.add("할 일" if new else "참고", m["name"], "지자체 지원",
+                        f"{'[새 지원] ' if new else ''}{s.get('servNm', '')}: {medicine.short(s.get('servDgst') or det.get('alwServCn', ''), 90)}"
+                        + (f" 신청: {how}" if how else ""),
+                        f"한국사회보장정보원 지자체복지서비스({s.get('ctpvNm', reg['ctpv'])} {s.get('sggNm', reg['sgg'])})",
+                        new=new, serv_id=s["servId"], last_modified=s.get("lastModYmd") or det.get("lastModYmd", ""),
+                        period=f"{det.get('enfcBgngYmd', '')}~{det.get('enfcEndYmd', '')}")
+        except DataUnavailable as e:
+            rep.fail(e, "지자체 복지서비스")
+
+    # 중앙부처: 전국 서비스
+    try:
+        central = welfare.rank([s for s in datagokr.welfare_central(client, life, target, int(m["age"]))
+                                if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
+        for s in central[: welfare.TOP_PER_MEMBER]:
+            key = f"{m['name']}:{s['servId']}"
+            if key in seen:
+                continue
+            seen.add(key)
+            rep.add("참고", m["name"], "전국 지원",
+                    f"{s.get('servNm', '')}({s.get('jurMnofNm', '')}): {medicine.short(s.get('servDgst', ''), 90)}"
+                    + (" 온라인 신청 가능." if s.get("onapPsbltYn") == "Y" else ""),
+                    "한국사회보장정보원 중앙부처복지서비스", serv_id=s["servId"], link=s.get("servDtlLink", ""))
+    except DataUnavailable as e:
+        rep.fail(e, "중앙부처 복지서비스")
+
+
 def find_family_support(as_of: str | None = None, family_id: int | None = None,
                         members: list[dict] | None = None, region: dict | None = None,
                         member_name: str | None = None) -> dict:
@@ -601,69 +665,9 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
             no_age.append(m["name"])
             continue
         searched.append(m["name"])
-        stage = welfare.life_stage(int(age))
-        life = welfare.LIFE_CODES[stage]
         target = welfare.target_code(m, fam)
-
-        # 지자체: 우리 동네 서비스(새 지원 판정 포함)
-        if reg.get("ctpv") and reg.get("sgg"):
-            try:
-                # 나이(age) 조건은 넣지 않는다: 2026-12-01 실제 호출에서 강남구 노년 4건이 age=78 을 더하면 0건이 됨
-                raw: list[dict] = []
-                for ctpv, sgg in reg.get("welfare_names") or [(reg["ctpv"], reg["sgg"])]:
-                    raw = datagokr.welfare_local(client, ctpv, sgg, life, target, None)
-                    if raw:  # 이름이 바뀐 지역은 옛 이름으로 한 번 더 찾는다
-                        break
-                local = welfare.rank([s for s in raw if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
-                # 새 지원은 목록의 최종수정일(lastModYmd)로 먼저 고르고, 상세조회는 보여 줄 것만 부른다
-                new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
-                others = [s for s in local if s not in new_ones]
-                picked = []
-                for group, limit in ((new_ones, None), (others, welfare.TOP_PER_MEMBER)):
-                    count = 0
-                    for s in group[:LOCAL_DETAIL_LIMIT]:
-                        if limit is not None and count >= limit:
-                            break
-                        try:
-                            det = datagokr.welfare_local_detail(client, s["servId"])
-                        except DataUnavailable as e:  # 상세만 실패하면 목록 정보로 보여 준다
-                            rep.fail(e, "지자체 복지서비스 상세(신청 방법·기간)")
-                            det = {}
-                        if not welfare.in_period(det.get("enfcBgngYmd", ""), det.get("enfcEndYmd", ""), date):
-                            continue
-                        new = welfare.is_new(s.get("lastModYmd") or det.get("lastModYmd", ""), date)
-                        picked.append((s, det, new))
-                        count += 1
-                for s, det, new in picked:
-                    key = f"{m['name']}:{s['servId']}"
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    how = medicine.short(det.get("aplyMtdCn") or s.get("aplyMtdNm", ""), 80)
-                    rep.add("할 일" if new else "참고", m["name"], "지자체 지원",
-                            f"{'[새 지원] ' if new else ''}{s.get('servNm', '')}: {medicine.short(s.get('servDgst') or det.get('alwServCn', ''), 90)}"
-                            + (f" 신청: {how}" if how else ""),
-                            f"한국사회보장정보원 지자체복지서비스({s.get('ctpvNm', reg['ctpv'])} {s.get('sggNm', reg['sgg'])})",
-                            new=new, serv_id=s["servId"], last_modified=s.get("lastModYmd") or det.get("lastModYmd", ""),
-                            period=f"{det.get('enfcBgngYmd', '')}~{det.get('enfcEndYmd', '')}")
-            except DataUnavailable as e:
-                rep.fail(e, "지자체 복지서비스")
-
-        # 중앙부처: 전국 서비스
-        try:
-            central = welfare.rank([s for s in datagokr.welfare_central(client, life, target, int(age))
-                                    if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
-            for s in central[: welfare.TOP_PER_MEMBER]:
-                key = f"{m['name']}:{s['servId']}"
-                if key in seen:
-                    continue
-                seen.add(key)
-                rep.add("참고", m["name"], "전국 지원",
-                        f"{s.get('servNm', '')}({s.get('jurMnofNm', '')}): {medicine.short(s.get('servDgst', ''), 90)}"
-                        + (" 온라인 신청 가능." if s.get("onapPsbltYn") == "Y" else ""),
-                        "한국사회보장정보원 중앙부처복지서비스", serv_id=s["servId"], link=s.get("servDtlLink", ""))
-        except DataUnavailable as e:
-            rep.fail(e, "중앙부처 복지서비스")
+        for life in welfare.life_codes(m):  # 임신 중이면 '임신·출산' 분류도 함께 찾는다
+            _support_for(client, rep, reg, date, seen, m, fam, life, target)
 
     if searched and not (reg.get("ctpv") and reg.get("sgg")):
         rep.errors.append("사는 시·군·구를 알려 주시면 우리 동네(지자체) 지원도 찾아볼게요. 지금은 전국 지원만 보여 드려요.")

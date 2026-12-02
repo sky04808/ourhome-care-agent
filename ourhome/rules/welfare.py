@@ -36,12 +36,42 @@ def life_stage(age: int) -> str:
 PERSONAL_TARGETS = {"장애인"}
 
 
+# 사람들이 쓰는 말('한부모가정', '장애아동', '기초수급', '차상위계층', '국가유공자', '다문화가정')에 들어 있는
+# 낱말 → 대상 특성. 2026-12-02 점검: 정확히 '한부모'라고 써야만 알아들어 한부모 대상 지원이 빠지던 문제
+HOUSEHOLD_KEYWORDS = (("장애", "장애인"), ("한부모", "한부모·조손"), ("조손", "한부모·조손"), ("다자녀", "다자녀"),
+                      ("수급", "저소득"), ("기초생활", "저소득"), ("차상위", "저소득"), ("저소득", "저소득"),
+                      ("다문화", "다문화·탈북민"), ("탈북", "다문화·탈북민"), ("북한이탈", "다문화·탈북민"),
+                      ("보훈", "보훈대상자"), ("유공", "보훈대상자"))
+PREGNANT_WORDS = ("임신", "임산부", "출산", "산모")
+
+
+def household_category(flag: str) -> str | None:
+    flag = (flag or "").strip()
+    if flag in HOUSEHOLD_ALIASES:
+        return HOUSEHOLD_ALIASES[flag]
+    if flag in TARGET_CODES:
+        return flag
+    return next((cat for key, cat in HOUSEHOLD_KEYWORDS if key in flag), None)
+
+
+def _cats(flags) -> set[str]:
+    return {c for c in (household_category(f) for f in flags or []) if c}
+
+
 def _own_targets(member: dict) -> set[str]:
-    return {HOUSEHOLD_ALIASES[f] for f in member.get("household", []) if f in HOUSEHOLD_ALIASES}
+    return _cats(member.get("household", []))
 
 
 def _family_targets(family: dict) -> set[str]:
-    return {HOUSEHOLD_ALIASES[f] for f in family.get("household", []) if f in HOUSEHOLD_ALIASES}
+    return _cats(family.get("household", []))
+
+
+def life_codes(member: dict) -> list[str]:
+    """나이에 맞는 생애주기 + 임신 중이면 '임신·출산'도(중앙부처·지자체 모두 따로 분류한다)."""
+    codes = [LIFE_CODES[life_stage(int(member["age"]))]]
+    if any(w in f for f in member.get("household", []) for w in PREGNANT_WORDS):
+        codes.append(LIFE_CODES["임신·출산"])
+    return codes
 
 
 def target_code(member: dict, family: dict) -> str | None:
@@ -94,8 +124,8 @@ def fits_name(service: dict, member: dict) -> bool:
     """서비스 이름이 특정 사람만을 말하면 맞지 않는 구성원에게는 빼는 규칙(2026-12-01 실제 결과 검토로 추가):
     임산부·임신·출산 → 임신 표시가 있는 사람만 / '여성' → 남성 제외 / '아빠'·'남성' → 여성과 미성년 제외."""
     name = service.get("servNm") or ""
-    flags = set(member.get("household", []))
-    if any(k in name for k in ("임산부", "임신", "출산")) and not flags & {"임신", "임산부"}:
+    flags = member.get("household", [])
+    if any(k in name for k in ("임산부", "임신", "출산")) and not any(w in f for f in flags for w in PREGNANT_WORDS):
         return False
     g = gender_of(member)
     if "여성" in name and g == "M":
