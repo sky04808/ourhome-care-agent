@@ -537,6 +537,25 @@ class ScenarioTests(Base):
         self.assertEqual(families.test_family(3)["members"][0]["allergies"], ["땅콩"])
 
 
+class WarmUpTests(Base):
+    def test_warm_up_runs_all_test_families_without_crashing(self):
+        from ourhome import server as srv
+        n = srv.warm_up_once()
+        self.assertEqual(n, len(srv.WARMUP_CALLS) * 4 + len(srv.WARMUP_EXTRA))
+
+    def test_warm_up_can_be_turned_off(self):
+        import os
+        import threading
+        from ourhome import server as srv
+        before = {t.name for t in threading.enumerate()}
+        os.environ["OURHOME_WARMUP"] = "0"
+        try:
+            srv.start_warm_up()
+        finally:
+            del os.environ["OURHOME_WARMUP"]
+        self.assertNotIn("warmup", {t.name for t in threading.enumerate()} - before)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1289,3 +1308,4 @@ class WelfareHouseholdWordsTests(Base):
                 r = tools.find_family_support(members=[{"name": "가족", "age": age, "household": [word]}],
                                               region="서울 종로구")
                 self.assertIn("items", r)
+
