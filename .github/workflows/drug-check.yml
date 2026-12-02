@@ -1,0 +1,48 @@
+# 약 이름 실제 API 점검을 GitHub 에서 돌린다(Actions 탭 → "약 이름 점검" → Run workflow).
+# 키는 저장소 Settings → Secrets and variables → Actions 의 DATA_GO_KR_API_KEY 에만 둔다(코드·로그에 남지 않음).
+name: 약 이름 점검
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 점검 방식
+        type: choice
+        default: "--live-chars 20"
+        options:
+          - "--live-chars 20"
+          - "--live 400"
+          - "(흉내 점검 전체, API 안 부름)"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: 점검
+        env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            "--live-chars 20") python -m scripts.check_drugs --live-chars 20 ;;
+            "--live 400") python -m scripts.check_drugs --live 400 ;;
+            *) python -m scripts.check_drugs ;;
+          esac
+      - name: 결과 파일 올리기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drug-check-report
+          path: |
+            drug_check_live_report.json
+            drug_check_report.json
+          if-no-files-found: ignore
