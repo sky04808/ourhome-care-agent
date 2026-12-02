@@ -1119,3 +1119,13 @@ class CappedSearchTests(unittest.TestCase):
         from ourhome.rules import medicine
         rows = [{"ITEM_NAME": "제일주사(1:100,000)(수출용)"}, {"ITEM_NAME": "제일주사(1:80,000)(수출용)"}]
         self.assertEqual(medicine.best_match(rows, "제일주사(1:80,000)(수출용)")["ITEM_NAME"], "제일주사(1:80,000)(수출용)")
+
+
+class RegionSpellingAuditTests(unittest.TestCase):
+    """256개 시·군·구를 여러 모양으로 적어도 그 한 곳으로 가고, 엉뚱한 곳으로 가지 않는다."""
+
+    def test_all_regions_all_spellings(self):
+        from scripts import check_regions
+        rep = check_regions.audit()
+        self.assertEqual(rep["problems"], {})
+        self.assertEqual(rep["counts"]["정식: 맞음"], 256)
