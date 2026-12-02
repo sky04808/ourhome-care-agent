@@ -1214,7 +1214,42 @@ class WelfareHouseholdWordsTests(Base):
         tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fetch, snapshot_root=self.tmp / "s4",
                                                     cache_root=self.tmp / "c4")
         tools.find_family_support(members=[{"name": "엄마", "age": 32, "household": ["임신"]}], region="서울 종로구")
-        self.assertEqual(sent, ["004", "007"])
+        self.assertEqual(sorted(sent), ["004", "007"])  # 동시에 불러서 순서는 상관없음
+
+    def test_slow_welfare_answers_within_budget(self):
+        """복지 API 가 느려도 상한 안에 답하고, 못 받은 것은 '늦어 뺐다'고 알린다(2026-12-03 배포 127초)."""
+        import time as _t
+
+        def slow(url, params):
+            if "welfare" in url.lower() or "Welfare" in url:
+                _t.sleep(3)
+            return fake_fetch(url, params)
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=slow, snapshot_root=self.tmp / "s5",
+                                                    cache_root=self.tmp / "c5")
+        old = tools.TOOL_BUDGET
+        tools.TOOL_BUDGET = 1.0
+        try:
+            t0 = _t.monotonic()
+            r = tools.find_family_support(family_id=3)
+            self.assertLess(_t.monotonic() - t0, 2.5)
+        finally:
+            tools.TOOL_BUDGET = old
+        self.assertTrue(any("늦어" in e for e in r["errors"]), r["errors"])
+
+    def test_budget_does_not_change_fast_answers(self):
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fake_fetch, snapshot_root=self.tmp / "s6",
+                                                    cache_root=self.tmp / "c6a")
+        fast = tools.find_family_support(family_id=3)
+        old = tools.TOOL_BUDGET
+        tools.TOOL_BUDGET = 0
+        tools.CLIENT_FACTORY = lambda d: DataClient(d, mode="live", fetcher=fake_fetch, snapshot_root=self.tmp / "s6",
+                                                    cache_root=self.tmp / "c6b")
+        try:
+            plain = tools.find_family_support(family_id=3)
+        finally:
+            tools.TOOL_BUDGET = old
+        self.assertEqual(fast["items"], plain["items"])
+        self.assertEqual(fast["errors"], plain["errors"])
 
     def test_many_ages_and_words_never_crash(self):
         from scripts.check_tools import HOUSEHOLD_WORDS

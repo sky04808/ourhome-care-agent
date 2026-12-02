@@ -8,7 +8,10 @@ level 은 '위험' → '할 일' → '참고' 순서로 보여 준다.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from . import config, families, regions
@@ -558,6 +561,52 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 # 4. 가족 지원 찾기 도구
 # ---------------------------------------------------------------------------
 LOCAL_DETAIL_LIMIT = 40
+# 가족 지원 찾기의 응답 시간 상한(초). 복지 API 는 한 번에 15~30초 걸릴 때가 있어 구성원·분류마다 차례로 부르면
+# 2분을 넘겼다(2026-12-03 배포 서버 127초). 미리 한꺼번에 부르고, 상한 안에 온 것만으로 답한다. 0 이면 끔.
+TOOL_BUDGET = float(os.environ.get("OURHOME_TOOL_BUDGET", "25"))
+_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="welfare")  # 늦게 끝나는 호출이 자리를 오래 잡아도 다음 질문이 밀리지 않게
+
+
+def _wait_until(futs: list, until: float) -> None:
+    if futs:
+        wait(futs, timeout=max(0.0, until - time.monotonic()))
+
+
+def _local_candidates(raw: list[dict], m: dict, fam: dict, date: str) -> list[dict]:
+    """_support_for 가 상세조회할 지자체 서비스 후보(새 지원 먼저, 나머지는 몇 개 여유를 두고)."""
+    local = welfare.rank([s for s in raw if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
+    new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
+    others = [s for s in local if s not in new_ones]
+    return new_ones[:LOCAL_DETAIL_LIMIT] + others[: welfare.TOP_PER_MEMBER + 4]
+
+
+def _prefetch_support(client: DataClient, reg: dict, date: str, jobs: list[tuple[dict, str, str | None]],
+                      fam: dict, start: float) -> None:
+    """복지 목록·상세를 한꺼번에(동시에) 불러 client 에 담아 두고, 상한이 지나면 새 호출을 막는다.
+    그 뒤 _support_for 는 받아 둔 응답만 쓰고, 못 받은 것은 '응답이 늦어 뺐다'고 안내한다."""
+    if TOOL_BUDGET <= 0 or client.mode == "record":  # 기준일 저장(capture)은 끝까지 기다린다
+        return
+    lists, seen = [], set()
+    for m, life, target in jobs:
+        if reg.get("ctpv") and reg.get("sgg"):
+            for ctpv, sgg in reg.get("welfare_names") or [(reg["ctpv"], reg["sgg"])]:
+                if ("L", ctpv, sgg, life, target) not in seen:
+                    seen.add(("L", ctpv, sgg, life, target))
+                    lists.append((m, _POOL.submit(datagokr.welfare_local, client, ctpv, sgg, life, target, None)))
+        if ("C", life, target, int(m["age"])) not in seen:
+            seen.add(("C", life, target, int(m["age"])))
+            lists.append((None, _POOL.submit(datagokr.welfare_central, client, life, target, int(m["age"]))))
+    _wait_until([f for _, f in lists], start + TOOL_BUDGET * 0.6)
+    details, ids = [], set()
+    for m, f in lists:
+        if m is None or not f.done() or f.exception() is not None:
+            continue
+        for s in _local_candidates(f.result(), m, fam, date):
+            if s["servId"] not in ids:
+                ids.add(s["servId"])
+                details.append(_POOL.submit(datagokr.welfare_local_detail, client, s["servId"]))
+    _wait_until(details, start + TOOL_BUDGET)
+    client.no_new_calls = True
 
 
 def _merge_same_service(rep: Report, searched: list[str]) -> None:
@@ -659,6 +708,8 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     searched: list[str] = []
     no_age: list[str] = []
 
+    start = time.monotonic()
+    jobs: list[tuple[dict, str, str | None]] = []
     for m in families.find_member(fam, member_name):
         age = m.get("age")
         if age is None:  # 나이를 지어내지 않고 되묻는다
@@ -667,7 +718,10 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         searched.append(m["name"])
         target = welfare.target_code(m, fam)
         for life in welfare.life_codes(m):  # 임신 중이면 '임신·출산' 분류도 함께 찾는다
-            _support_for(client, rep, reg, date, seen, m, fam, life, target)
+            jobs.append((m, life, target))
+    _prefetch_support(client, reg, date, jobs, fam, start)
+    for m, life, target in jobs:
+        _support_for(client, rep, reg, date, seen, m, fam, life, target)
 
     if searched and not (reg.get("ctpv") and reg.get("sgg")):
         rep.errors.append("사는 시·군·구를 알려 주시면 우리 동네(지자체) 지원도 찾아볼게요. 지금은 전국 지원만 보여 드려요.")

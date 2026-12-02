@@ -137,6 +137,8 @@ class DataClient:
         self.cache_dir = (cache_root or config.CACHE_DIR) / config.today_kst()
         self._memo: dict[str, str] = {}
         self.live_fallback = live_fallback
+        # True 면 저장본·캐시·이미 받은 응답만 쓰고 새로 부르지 않는다(도구 응답 시간 상한, tools._prefetch)
+        self.no_new_calls = False
 
     @property
     def replaying(self) -> bool:
@@ -183,6 +185,8 @@ class DataClient:
             except (ValueError, KeyError, OSError):
                 pass  # 깨진 캐시 파일은 무시하고 새로 받는다
 
+        if self.no_new_calls:
+            raise DataUnavailable(source, "기관 응답이 늦어 이번 답에서는 뺐어요")
         body = self.fetcher(url, params)
         if check is not None:
             check(body)  # 오류 응답이면 여기서 DataUnavailable 이 나고, 아무것도 저장하지 않는다
