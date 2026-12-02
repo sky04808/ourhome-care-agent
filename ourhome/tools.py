@@ -581,7 +581,7 @@ def _local_candidates(raw: list[dict], m: dict, fam: dict, date: str) -> list[di
 
 
 def _prefetch_support(client: DataClient, reg: dict, date: str, jobs: list[tuple[dict, str, str | None]],
-                      fam: dict, start: float) -> None:
+                      fam: dict, start: float, rep: Report | None = None) -> None:
     """복지 목록·상세를 한꺼번에(동시에) 불러 client 에 담아 두고, 상한이 지나면 새 호출을 막는다.
     그 뒤 _support_for 는 받아 둔 응답만 쓰고, 못 받은 것은 '응답이 늦어 뺐다'고 안내한다."""
     if TOOL_BUDGET <= 0 or client.mode == "record":  # 기준일 저장(capture)은 끝까지 기다린다
@@ -607,6 +607,13 @@ def _prefetch_support(client: DataClient, reg: dict, date: str, jobs: list[tuple
                 details.append(_POOL.submit(datagokr.welfare_local_detail, client, s["servId"]))
     _wait_until(details, start + TOOL_BUDGET)
     client.no_new_calls = True
+    if rep is not None:  # 빠진 까닭(기관 오류인지, 아직 기다리는 중인지)을 함께 알린다
+        for m, f in lists:
+            what = "지자체 복지서비스" if m is not None else "중앙부처 복지서비스"
+            if not f.done():
+                rep.extra.setdefault("waiting", []).append(f"{what}: {TOOL_BUDGET * 0.6:.0f}초 안에 응답 없음(계속 기다리는 중)")
+            elif isinstance(f.exception(), DataUnavailable):
+                rep.fail(f.exception(), what)
 
 
 def _merge_same_service(rep: Report, searched: list[str]) -> None:
@@ -719,7 +726,7 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
         target = welfare.target_code(m, fam)
         for life in welfare.life_codes(m):  # 임신 중이면 '임신·출산' 분류도 함께 찾는다
             jobs.append((m, life, target))
-    _prefetch_support(client, reg, date, jobs, fam, start)
+    _prefetch_support(client, reg, date, jobs, fam, start, rep)
     for m, life, target in jobs:
         _support_for(client, rep, reg, date, seen, m, fam, life, target)
 

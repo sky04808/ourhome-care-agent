@@ -86,6 +86,8 @@ async def run(url: str, family: int, date: str | None) -> int:
                     print(f"      도구 오류: {data.get('raw', data)}")
                 for e in errors:
                     print(f"      오류: {e}")
+                for w in data.get("waiting", []):
+                    print(f"      늦음: {w}")
                 if sec > SLOW_SECONDS:
                     print(f"      {SLOW_SECONDS}초가 넘었어요. 빌더의 도구 대기 시간을 확인해 주세요.")
     return problems
