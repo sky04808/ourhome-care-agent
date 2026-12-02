@@ -304,10 +304,10 @@ def check_welfare_codes() -> dict:
     for life_name, life in welfare.LIFE_CODES.items():
         for target_name, target in [("대상 없음", None), *welfare.TARGET_CODES.items()]:
             label = f"{life_name}×{target_name}"
-            for what, fn in (("중앙", lambda: datagokr.welfare_central(client, life, target, None)),
-                             ("지자체", lambda: datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None))):
+            for what in ("중앙", "지자체"):
                 try:
-                    rows = fn()
+                    rows = (datagokr.welfare_central(client, life, target, None) if what == "중앙"
+                            else datagokr.welfare_local(client, reg["ctpv"], reg["sgg"], life, target, None))
                     book.counts[f"{what} 호출 정상"] += 1
                     book.counts[f"{what} {'결과 있음' if rows else '0건(조건에 맞는 서비스 없음)'}"] += 1
                 except DataUnavailable as e:
