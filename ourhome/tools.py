@@ -561,6 +561,11 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 # 4. 가족 지원 찾기 도구
 # ---------------------------------------------------------------------------
 LOCAL_DETAIL_LIMIT = 40
+# 한 구성원에게 보여 줄 '새 지원' 최대 개수. 2026-12-05 빌더 Playground 에서 테스트 가족 3의 결과가 길어
+# 에이전트가 "지원 결과 끝부분이 잘렸다"고 답했다. 나머지는 개수만 알린다.
+NEW_PER_MEMBER = 4
+# 화면·에이전트 답변에 쓰지 않는 내부 필드(같은 서비스 합치기에만 쓰고 응답에서는 뺀다)
+_INTERNAL_FIELDS = ("serv_id", "last_modified", "period", "link")
 # 가족 지원 찾기의 응답 시간 상한(초). 복지 API 는 한 번에 15~30초 걸릴 때가 있어 구성원·분류마다 차례로 부르면
 # 2분을 넘겼다(2026-12-03 배포 서버 127초). 미리 한꺼번에 부르고, 상한 안에 온 것만으로 답한다. 0 이면 끔.
 TOOL_BUDGET = float(os.environ.get("OURHOME_TOOL_BUDGET", "25"))
@@ -577,7 +582,7 @@ def _local_candidates(raw: list[dict], m: dict, fam: dict, date: str) -> list[di
     local = welfare.rank([s for s in raw if s.get("servId") and s.get("servNm") and welfare.fits(s, m, fam)])
     new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
     others = [s for s in local if s not in new_ones]
-    return new_ones[:LOCAL_DETAIL_LIMIT] + others[: welfare.TOP_PER_MEMBER + 4]
+    return new_ones[: NEW_PER_MEMBER + 4] + others[: welfare.TOP_PER_MEMBER + 4]
 
 
 def _prefetch_support(client: DataClient, reg: dict, date: str, jobs: list[tuple[dict, str, str | None]],
@@ -656,10 +661,13 @@ def _support_for(client: DataClient, rep: Report, reg: dict, date: str, seen: se
             new_ones = [s for s in local if welfare.is_new(s.get("lastModYmd", ""), date)]
             others = [s for s in local if s not in new_ones]
             picked = []
-            for group, limit in ((new_ones, None), (others, welfare.TOP_PER_MEMBER)):
+            for group, limit in ((new_ones, NEW_PER_MEMBER), (others, welfare.TOP_PER_MEMBER)):
                 count = 0
-                for s in group[:LOCAL_DETAIL_LIMIT]:
-                    if limit is not None and count >= limit:
+                for i, s in enumerate(group[:LOCAL_DETAIL_LIMIT]):
+                    if count >= limit:
+                        if group is new_ones:  # 못 보여 준 새 지원은 개수만 알린다
+                            rep.extra.setdefault("_more_new", {}).setdefault(m["name"], set()).update(
+                                x["servId"] for x in group[i:])
                         break
                     try:
                         det = datagokr.welfare_local_detail(client, s["servId"])
@@ -738,6 +746,13 @@ def find_family_support(as_of: str | None = None, family_id: int | None = None,
     _merge_same_service(rep, searched)
     if client.stale_days.get("welfare"):
         rep.errors.append(f"복지 기관 응답이 늦어 일부 지원은 {client.stale_days['welfare']}일 전에 받아 둔 목록으로 안내해요.")
+    more = rep.extra.pop("_more_new", {})
+    if more:
+        rep.extra["more_new"] = ", ".join(f"{who} {len(ids)}건" for who, ids in more.items()) + \
+            " 더 있어요(최근 바뀐 지원 후보, 복지로·주민센터에서 확인)."
+    for it in rep.items:  # 응답을 짧게: 에이전트 도구 결과 글자 수 상한에 걸리지 않게
+        for k in _INTERNAL_FIELDS:
+            it.pop(k, None)
     rep.extra["notice"] = ("나이·가구상황·지역 조건에 맞는 지원 후보예요. 소득 등 세부 선정기준은 판정하지 않으니 "
                            "신청 전에 주민센터나 복지로에서 확인해 주세요.")
     return rep.done()
