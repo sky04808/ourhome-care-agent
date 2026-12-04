@@ -494,7 +494,7 @@ class ScenarioTests(Base):
         # 네 식구 모두에게 나오는 서비스는 '가족' 한 줄로 합친다
         both = [i for i in sup["items"] if i["who"] == "가족"]
         self.assertTrue(both and all(len(i["members"]) == 4 for i in both))
-        self.assertEqual(len({(i["topic"], i["serv_id"]) for i in sup["items"]}), len(sup["items"]))
+        self.assertEqual(len({(i["topic"], i["text"]) for i in sup["items"]}), len(sup["items"]))
 
     def test_s4_new_support_on_top(self):
         r = tools.find_family_support("2026-12-08", 4, member_name="딸")
@@ -502,6 +502,20 @@ class ScenarioTests(Base):
         self.assertTrue(first["new"])
         self.assertIn("[새 지원]", first["text"])
         self.assertFalse(any("오래된 지원" in t and "[새 지원]" in t for t in self.texts(r)))
+
+    def test_support_output_is_compact(self):
+        # 빌더 에이전트의 도구 결과 글자 수 상한에 걸리지 않게 내부 필드는 빼고, 새 지원은 사람마다 몇 개만 보여 준다
+        r = tools.find_family_support("2026-12-08", 4, member_name="딸")
+        for it in r["items"]:
+            self.assertFalse({"serv_id", "last_modified", "period", "link"} & set(it))
+        orig = tools.NEW_PER_MEMBER
+        tools.NEW_PER_MEMBER = 0
+        try:
+            r = tools.find_family_support("2026-12-08", 4, member_name="딸")
+        finally:
+            tools.NEW_PER_MEMBER = orig
+        self.assertFalse(any(i.get("new") for i in r["items"]))
+        self.assertIn("딸", r.get("more_new", ""))
 
     def test_s6_honest_errors(self):
         members = copy.deepcopy(family3_with_school())
