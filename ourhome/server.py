@@ -12,6 +12,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 from . import config, regions, tools
 
@@ -64,7 +65,12 @@ MEMBERS_DOC = (
 )
 
 
-@server.tool(name="check_school_meal", title="급식 알레르기 확인")
+# 빌더 도구 목록의 "요청 권한/외부 반영"에 보이는 표시: 네 도구 모두 공공 API를 읽기만 하고 아무것도 바꾸지 않는다.
+READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=True)
+
+
+@server.tool(name="check_school_meal", title="급식 알레르기 확인", annotations=READ_ONLY)
 def check_school_meal(as_of: str | None = None, family_id: int | str | None = None,
                       members: Members = None, member_name: str | None = None,
                       pasted_menu: str | None = None, region: Region = None) -> dict:
@@ -75,7 +81,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | str | None = No
     return _run(tools.check_school_meal, as_of, family_id, members, member_name, pasted_menu, region)
 
 
-@server.tool(name="check_air_weather", title="질환별 공기·날씨 안내")
+@server.tool(name="check_air_weather", title="질환별 공기·날씨 안내", annotations=READ_ONLY)
 def check_air_weather(as_of: str | None = None, family_id: int | str | None = None,
                       members: Members = None,
                       region: Region = None) -> dict:
@@ -86,7 +92,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | str | None = No
     return _run(tools.check_air_weather, as_of, family_id, members, region)
 
 
-@server.tool(name="check_medicine", title="일반약 병용 확인")
+@server.tool(name="check_medicine", title="일반약 병용 확인", annotations=READ_ONLY)
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | str | None = None, members: Members = None,
                    as_of: str | None = None) -> dict:
@@ -96,7 +102,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     return _run(tools.check_medicine, otc_name, member_name, family_id, members, as_of)
 
 
-@server.tool(name="find_family_support", title="가족 지원 찾기")
+@server.tool(name="find_family_support", title="가족 지원 찾기", annotations=READ_ONLY)
 def find_family_support(as_of: str | None = None, family_id: int | str | None = None,
                         members: Members = None,
                         region: Region = None, member_name: str | None = None) -> dict:
