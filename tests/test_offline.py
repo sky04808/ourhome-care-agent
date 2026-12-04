@@ -578,6 +578,17 @@ class WarmUpTests(Base):
         self.assertNotIn("warmup", {t.name for t in threading.enumerate()} - before)
 
 
+class ToolAnnotationTests(unittest.TestCase):
+    def test_all_tools_are_marked_read_only(self):
+        import asyncio
+        from ourhome import server as srv
+        tools = asyncio.run(srv.server.list_tools())
+        self.assertEqual(len(tools), 4)
+        for t in tools:
+            self.assertTrue(t.annotations.read_only_hint, t.name)
+            self.assertFalse(t.annotations.destructive_hint, t.name)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1330,4 +1341,3 @@ class WelfareHouseholdWordsTests(Base):
                 r = tools.find_family_support(members=[{"name": "가족", "age": age, "household": [word]}],
                                               region="서울 종로구")
                 self.assertIn("items", r)
-
