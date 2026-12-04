@@ -700,6 +700,23 @@ class LooseInputTests(Base):
         self.assertEqual(a["items"], b["items"])
         self.assertEqual([i["allergens"] for i in a["items"] if i["level"] == "위험"], [["땅콩(4번)"]])
 
+    def test_other_key_names_and_json_strings(self):
+        # 2026-12-05 Playground: 모델이 relation·나이·city 같은 다른 키, 또는 JSON 글자로 넘김
+        fam = families.resolve(members=[{"relation": "아들", "나이": "9세", "allergy": "땅콩", "학교": "해운대초등학교"},
+                                        {"호칭": "할머니", "age_years": 75}],
+                               region={"city": "부산광역시", "district": "해운대구"})
+        self.assertEqual([m["name"] for m in fam["members"]], ["아들", "할머니"])
+        self.assertEqual([m.get("age") for m in fam["members"]], [9, 75])
+        self.assertEqual(fam["members"][0]["allergies"], ["땅콩"])
+        self.assertEqual(fam["members"][0]["school"], {"name": "해운대초등학교"})
+        self.assertEqual((fam["region"]["ctpv"], fam["region"]["sgg"]), ("부산광역시", "해운대구"))
+        fam = families.resolve(members='[{"name": "딸", "age": 7}]', region='{"주소": "부산 해운대구"}')
+        self.assertEqual(fam["members"][0]["name"], "딸")
+        self.assertEqual(fam["region"]["sgg"], "해운대구")
+        fam = families.resolve(members=['{"name": "딸", "age": 7}'], region={"where": "부산 해운대구"})
+        self.assertEqual(fam["members"][0]["age"], 7)
+        self.assertEqual(fam["region"]["sgg"], "해운대구")
+
     def test_loose_shapes(self):
         fam = families.resolve(members=["엄마", {"age": "9세", "conditions": "천식, 아토피", "school": "해운대초등학교",
                                                  "medicines": "타이레놀"}], household="장애인")

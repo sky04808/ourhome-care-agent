@@ -31,6 +31,9 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
             region: dict | None = None, household: list[str] | None = None) -> dict:
     """도구 입력을 하나의 가족 정보로 합친다. 직접 넘긴 값이 테스트 가족 원본보다 우선한다."""
     fam = test_family(family_id) if family_id else {"name": "우리 가족", "members": [], "household": []}
+    members, region = _maybe_json(members), _region_aliases(_maybe_json(region))
+    if isinstance(members, list):
+        members = [_maybe_json(m) for m in members]
     if isinstance(members, (dict, str)):  # 한 사람만 목록 없이 넘긴 경우(dict 를 그대로 돌면 키 이름이 구성원이 됨)
         members = [members]
     if isinstance(region, str):  # '부산 해운대구'처럼 글자로 넘긴 경우
@@ -55,6 +58,56 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
 
 LIST_FIELDS = ("allergies", "conditions", "household")
 
+# 모델이 도구 설명과 다른 키 이름(한글·비슷한 영어)으로 넘겨도 같은 뜻으로 읽는다.
+# 2026-12-05 빌더 Playground: 직접 입력한 가족이 '구성원1·구성원2', '지역을 알려 주세요'로 되물어짐
+MEMBER_KEYS = {
+    "name": ("name", "relation", "relationship", "role", "title", "label", "who", "member", "호칭", "관계", "이름"),
+    "age": ("age", "years", "age_years", "나이", "만나이"),
+    "allergies": ("allergies", "allergy", "allergens", "알레르기", "알러지"),
+    "conditions": ("conditions", "condition", "diseases", "disease", "illnesses", "health", "질환", "질병", "건강"),
+    "school": ("school", "school_name", "학교", "학교명", "학교이름"),
+    "medicines": ("medicines", "medicine", "medications", "medication", "drugs", "prescriptions", "약", "복용약", "처방약"),
+    "household": ("household", "가구", "가구상황"),
+}
+REGION_KEYS = {
+    "ctpv": ("ctpv", "sido", "province", "city", "state", "시도", "시·도"),
+    "sgg": ("sgg", "sigungu", "district", "gu", "county", "시군구", "시·군·구", "구"),
+    "address": ("address", "addr", "location", "area", "region", "주소", "지역", "사는곳", "사는 곳"),
+}
+
+
+def _maybe_json(v):
+    """'[{"name": "아들"}]'처럼 JSON 글자로 온 값은 풀어서 쓴다."""
+    if isinstance(v, str) and v.strip()[:1] in "[{":
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
+def _rename(d: dict, table: dict) -> dict:
+    out = dict(d)
+    for key, aliases in table.items():
+        if out.get(key) not in (None, "", [], {}):
+            continue
+        for a in aliases:
+            if a != key and out.get(a) not in (None, "", [], {}):
+                out[key] = out[a]
+                break
+    return out
+
+
+def _region_aliases(region):
+    if not isinstance(region, dict):
+        return region
+    reg = _rename(region, REGION_KEYS)
+    if not any(reg.get(k) for k in ("ctpv", "sgg", "address")):  # 모르는 키뿐이면 글자 값을 이어 주소로 본다
+        text = " ".join(str(v) for v in region.values() if isinstance(v, str) and v.strip())
+        if text:
+            reg["address"] = text
+    return reg
+
 
 def _as_list(value) -> list[str]:
     """'땅콩' 이나 '땅콩, 우유' 처럼 글자로 와도 목록으로. (글자 그대로 두면 한 글자씩 비교하게 됨)"""
@@ -73,7 +126,7 @@ def _normalize_member(m, index: int) -> dict:
         m = {"name": m}
     if not isinstance(m, dict):
         raise ValueError("구성원 정보는 {name, age, …} 모양으로 알려 주세요.")
-    m = dict(m)
+    m = _rename(m, MEMBER_KEYS)
     m["name"] = str(m.get("name") or f"구성원{index}").strip()
     for f in LIST_FIELDS:
         if f in m:
