@@ -46,10 +46,14 @@ KMA_0500_READY = (5, 10)
 
 def kma_base(date_iso: str, now: dt.datetime | None = None) -> tuple[str, str]:
     """단기예보 발표 기준(base_date, base_time). 평소에는 그날 05시 발표(아침 7시 기준과 같음).
+    미래 날짜는 오늘 기준 최신 발표를 쓴다.
 
     오늘 새벽 05:10 전에는 아직 05시 발표가 없으므로 전날 23시 발표를 쓴다(그날 예보가 들어 있음).
     """
     now = now or dt.datetime.now(KST)
+    # 내일·모레를 물으면 아직 그날 발표가 없으므로 지금 받을 수 있는 가장 최신 발표(그 안에 내일·모레 예보가 있음)를 쓴다
+    if date_iso > now.date().isoformat():
+        date_iso = now.date().isoformat()
     if date_iso == now.date().isoformat() and (now.hour, now.minute) < KMA_0500_READY:
         prev = dt.date.fromisoformat(date_iso) - dt.timedelta(days=1)
         return prev.strftime("%Y%m%d"), "2300"

@@ -79,6 +79,49 @@ def air_advice(grade: int, sensitive: bool) -> tuple[str, int, str]:
     return "위험", g, "KF94 마스크를 쓰고 실외활동은 피하세요. 체육 시간이 있으면 선생님께 알려 주세요."
 
 
+# 에어코리아 예보 권역. 경기·강원은 둘로 나뉘어 있어 두 권역 중 나쁜 쪽으로 본다.
+FORECAST_AREAS = {
+    "서울": ["서울"], "부산": ["부산"], "대구": ["대구"], "인천": ["인천"], "광주": ["광주"], "대전": ["대전"],
+    "울산": ["울산"], "세종": ["세종"], "경기": ["경기북부", "경기남부"], "강원": ["영서", "영동"],
+    "충청북": ["충북"], "충청남": ["충남"], "전라북": ["전북"], "전북": ["전북"], "전라남": ["전남"],
+    "경상북": ["경북"], "경상남": ["경남"], "제주": ["제주"],
+}
+
+
+def forecast_areas(ctpv: str) -> list[str]:
+    for prefix, areas in FORECAST_AREAS.items():
+        if (ctpv or "").startswith(prefix):
+            return areas
+    return []
+
+
+def forecast_grade(rows: list[dict], date_iso: str, ctpv: str) -> dict | None:
+    """대기질 예보(미세먼지·초미세먼지 행)에서 그날 그 지역 등급. 가장 최근 발표를 쓰고 둘 중 나쁜 쪽으로 본다.
+    반환: {grade, by, issued} / 그날 예보가 없으면 None"""
+    areas = forecast_areas(ctpv)
+    if not areas:
+        return None
+    best: dict[str, tuple[str, int]] = {}  # informCode -> (발표시각, 등급)
+    for r in rows:
+        if r.get("informData") != date_iso or r.get("informCode") not in ("PM10", "PM25"):
+            continue
+        grades = {}
+        for part in str(r.get("informGrade", "")).split(","):
+            name, _, g = part.partition(":")
+            if name.strip() in areas and g.strip() in GRADES:
+                grades[name.strip()] = GRADES.index(g.strip())
+        if not grades:
+            continue
+        issued = str(r.get("dataTime", ""))
+        if r["informCode"] not in best or issued > best[r["informCode"]][0]:
+            best[r["informCode"]] = (issued, max(grades.values()))
+    if not best:
+        return None
+    code, (issued, grade) = max(best.items(), key=lambda kv: kv[1][1])
+    return {"grade": grade, "by": "미세먼지" if code == "PM10" else "초미세먼지",
+            "issued": max(v[0] for v in best.values())}
+
+
 def forecast_summary(items: list[dict], date_iso: str, hour: int) -> dict | None:
     ymd = date_iso.replace("-", "")
     day = [i for i in items if i.get("fcstDate") == ymd]

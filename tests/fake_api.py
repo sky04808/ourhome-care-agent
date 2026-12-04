@@ -98,7 +98,10 @@ def fake_fetch(url: str, params: dict) -> str:
             {"dataTime": "2026-12-08 06:00", "pm10Value": "40", "pm25Value": "18"},
         ])
     if "getMinuDustFrcstDspth" in url:
-        return _dgk([{"informCode": "PM25", "informGrade": "서울 : 보통", "dataTime": "2026-12-08 05시 발표"}])
+        return _dgk([{"informCode": "PM25", "informGrade": "서울 : 보통", "dataTime": "2026-12-08 05시 발표",
+                      "informData": "2026-12-09"},
+                     {"informCode": "PM10", "informGrade": "서울 : 좋음", "dataTime": "2026-12-08 05시 발표",
+                      "informData": "2026-12-09"}])
     if "getVilageFcst" in url:
         items = []
         for t, tmp in (("0600", "-3"), ("0700", "-2"), ("1200", "3")):

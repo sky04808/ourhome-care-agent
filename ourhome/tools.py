@@ -233,6 +233,35 @@ def _stations(client: DataClient, reg: dict) -> list[str]:
     return [n["station"] for n in near]
 
 
+class _Done(Exception):
+    pass
+
+
+def _air_forecast(client: DataClient, rep: Report, fam: dict, reg: dict, date: str) -> None:
+    """내일·모레 미세먼지: 에어코리아 대기질 예보(오늘·어제 발표 중 가장 최근)로 등급을 본다."""
+    today = config.today_kst()
+    yesterday = (dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat()
+    rows: list[dict] = []
+    for day in (today, yesterday):
+        for code in ("PM10", "PM25"):
+            rows += datagokr.air_forecast(client, day, code)
+    g = aw.forecast_grade(rows, date, reg.get("ctpv", ""))
+    if g is None:
+        rep.errors.append("그날 미세먼지 예보가 아직 없어요. 에어코리아 예보는 보통 내일·모레까지 나와요.")
+        return
+    src = f"에어코리아 대기질 예보({g['issued']})"
+    level, _, text = aw.air_advice(g["grade"], False)
+    rep.add(level, "가족", "대기질", f"{g['by']} 예보 {aw.GRADES[g['grade']]}. {text}", src,
+            grade=aw.GRADES[g["grade"]], forecast=True)
+    for m in fam["members"]:
+        if aw.is_sensitive(m):
+            lv, eg, t = aw.air_advice(g["grade"], True)
+            cond = "·".join(aw.sensitive_conditions(m))
+            rep.add(lv, m["name"], "대기질(질환 기준)",
+                    f"{cond}{josa(cond, '이/가')} 있어 한 단계 엄격하게 봤어요(예보 {aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
+                    src + " + 질환별 기준", grade=aw.GRADES[eg], forecast=True)
+
+
 def check_air_weather(as_of: str | None = None, family_id: int | None = None,
                       members: list[dict] | None = None, region: dict | None = None) -> dict:
     fam = families.resolve(family_id, members, region)
@@ -243,7 +272,11 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
     if not (reg.get("station") or reg.get("lat")):
         raise ValueError("사는 지역(시·도와 시·군·구)을 알려 주세요. 예) 부산광역시 해운대구")
 
+    future = date > config.today_kst() and not client.replaying
     try:
+        if future:  # 아직 측정값이 없는 날은 에어코리아 대기질 예보로 본다
+            _air_forecast(client, rep, fam, reg, date)
+            raise _Done
         g, station = None, None
         for station in _stations(client, reg):
             row = aw.pick_morning(datagokr.air_realtime(client, station), date, hour)
@@ -266,6 +299,8 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
                     rep.add(lv, m["name"], "대기질(질환 기준)",
                             f"{cond}{josa(cond, '이/가')} 있어 한 단계 엄격하게 봤어요({aw.GRADES[g['grade']]} → {aw.GRADES[eg]} 기준). {t}",
                             src + " + 질환별 기준", grade=aw.GRADES[eg])
+    except _Done:
+        pass
     except DataUnavailable as e:
         rep.fail(e, "미세먼지")
 
@@ -284,6 +319,8 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
             rain = aw.rain_advice(s)
             if rain:
                 rep.add("할 일", "가족", "비·눈", rain, "기상청 단기예보")
+        elif future:
+            rep.errors.append("기상청 단기예보는 오늘부터 사흘 뒤까지만 있어요. 그 뒤 날짜는 날씨를 볼 수 없어요.")
     except DataUnavailable as e:
         rep.fail(e, "날씨 예보")
 
