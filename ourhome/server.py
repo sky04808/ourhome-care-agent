@@ -8,7 +8,9 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import WithJsonSchema
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -26,8 +28,42 @@ INSTRUCTIONS = (
 
 # 모델이 조금 다른 모양(구성원 한 명을 목록 없이, 지역을 글자로)으로 넘겨도 입력 검사에서 막히지 않게 넓게 받고,
 # 모양 맞추기는 families.resolve 가 한다. (막히면 영어 검사 오류가 모델에게 가서 사용자에게 되묻기 어렵다)
-Members = list[dict[str, Any]] | dict[str, Any] | None
-Region = dict[str, Any] | str | None
+# 도구 설명(JSON Schema)에는 속성을 직접 적어 둔다($ref 없이 펼쳐서). 속성 없는 object 로만 두었더니
+# 빌더 Playground 에서 구성원·지역이 빈 값으로 도착했다(2026-12-05: '구성원1·구성원2 나이를 알려 주세요').
+_LIST_OR_TEXT = {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]}
+MEMBER_SCHEMA = {
+    "type": "object",
+    "description": "가족 구성원 한 명",
+    "properties": {
+        "name": {"type": "string", "description": "호칭: 아빠·엄마·딸·아들·할머니 등"},
+        "age": {"type": "integer", "description": "만 나이. 예) 9"},
+        "allergies": {**_LIST_OR_TEXT, "description": "알레르기. 예) ['땅콩']"},
+        "conditions": {**_LIST_OR_TEXT, "description": "질환. 예) ['천식']"},
+        "school": {"type": "object", "properties": {"name": {"type": "string"}},
+                   "description": "다니는 학교. 예) {name:'해운대초등학교'}"},
+        "medicines": {"type": "array", "description": "복용 중인 처방약",
+                      "items": {"type": "object", "properties": {
+                          "name": {"type": "string", "description": "약 이름"},
+                          "times": {"type": "array", "items": {"type": "string"},
+                                    "description": "복용 시간. 예) ['아침','저녁']"}}}},
+        "household": {**_LIST_OR_TEXT, "description": "가구 상황. 예) ['한부모','장애인']"},
+    },
+    "required": ["name"],
+    "additionalProperties": True,
+}
+REGION_SCHEMA = {
+    "type": "object",
+    "description": "사는 곳. 전국 어디든 시·도와 시·군·구 이름만 있으면 된다",
+    "properties": {
+        "ctpv": {"type": "string", "description": "시·도. 예) 부산광역시"},
+        "sgg": {"type": "string", "description": "시·군·구. 예) 해운대구"},
+        "address": {"type": "string", "description": "또는 주소 한 줄. 예) 부산 해운대구"},
+    },
+    "additionalProperties": True,
+}
+Members = Annotated[list[dict[str, Any]] | dict[str, Any] | str | None, WithJsonSchema(
+    {"type": "array", "items": MEMBER_SCHEMA, "description": "가족 구성원 목록(테스트 가족이 아니면 꼭 넘긴다)"})]
+Region = Annotated[dict[str, Any] | str | None, WithJsonSchema(REGION_SCHEMA)]
 
 
 def _plain(v):
@@ -41,13 +77,24 @@ def _plain(v):
     return v
 
 
+def _shape(v):
+    if isinstance(v, dict):
+        return {k: _shape(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_shape(x) for x in v[:3]]
+    return type(v).__name__
+
+
 def _run(fn, *args):
     """도구가 낸 안내 문구(ValueError, 예: '어느 시·도인지 알려 주세요')를 모델이 그대로 읽게 한다.
 
     그냥 두면 MCP SDK 가 'Error executing tool …'으로 가려 버려 모델이 사용자에게 되물을 수 없다.
     """
+    args = tuple(_plain(a) for a in args)
+    # 진단용: 구성원·지역이 어떤 모양(키 이름)으로 왔는지만 로그에 남긴다(값은 남기지 않음)
+    log.info("도구 %s 입력 모양: %s", getattr(fn, "__name__", fn), [_shape(a) for a in args])
     try:
-        return fn(*(_plain(a) for a in args))
+        return fn(*args)
     except ValueError as e:
         raise ToolError(str(e)) from e
     except Exception as e:  # 마지막 안전망: 모델이 추측으로 채우지 않고 사용자에게 그대로 알리게
@@ -190,6 +237,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--stdio", action="store_true", help="표준입출력으로 실행(로컬 테스트)")
     args = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     if args.stdio:
         server.run("stdio")
         return
