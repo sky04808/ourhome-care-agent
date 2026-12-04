@@ -503,6 +503,15 @@ class ScenarioTests(Base):
         self.assertIn("[새 지원]", first["text"])
         self.assertFalse(any("오래된 지원" in t and "[새 지원]" in t for t in self.texts(r)))
 
+    def test_tomorrow_air_uses_forecast(self):
+        # 내일은 측정값이 없으므로 에어코리아 대기질 예보로 보고, 천식 딸은 한 단계 엄격하게
+        r = tools.check_air_weather("2026-12-09", 3)
+        air = [i for i in r["items"] if i["topic"].startswith("대기질")]
+        self.assertTrue(air and all("대기질 예보" in i["source"] for i in air))
+        self.assertTrue(any(i["who"] == "가족" and "보통" in i["text"] for i in air))
+        self.assertTrue(any(i["who"] == "딸" and "나쁨 기준" in i["text"] for i in air))
+        self.assertFalse(any("측정값" in e for e in r["errors"]))
+
     def test_support_output_is_compact(self):
         # 빌더 에이전트의 도구 결과 글자 수 상한에 걸리지 않게 내부 필드는 빼고, 새 지원은 사람마다 몇 개만 보여 준다
         r = tools.find_family_support("2026-12-08", 4, member_name="딸")
@@ -725,8 +734,29 @@ class KmaBaseTests(unittest.TestCase):
         early = dt.datetime(2026, 12, 2, 2, 20, tzinfo=kst)
         self.assertEqual(config.kma_base("2026-12-02", early), ("20261201", "2300"))
         self.assertEqual(config.kma_base("2026-12-02", early.replace(hour=5, minute=10)), ("20261202", "0500"))
-        # 기준일(지난 날짜)·저장본은 언제 실행해도 05시 발표 그대로
-        self.assertEqual(config.kma_base("2026-12-08", early), ("20261208", "0500"))
+        # 지난 날짜는 그날 05시 발표 그대로
+        self.assertEqual(config.kma_base("2026-12-01", early), ("20261201", "0500"))
+        # 내일·모레는 아직 그날 발표가 없으므로 지금 받을 수 있는 최신 발표(그 안에 내일 예보가 있음)
+        self.assertEqual(config.kma_base("2026-12-03", early), ("20261201", "2300"))
+        self.assertEqual(config.kma_base("2026-12-03", early.replace(hour=9)), ("20261202", "0500"))
+
+    def test_forecast_grade_picks_region_latest_and_worse(self):
+        from ourhome.rules import air_weather as aw
+        rows = [
+            {"informCode": "PM10", "informData": "2026-12-06", "dataTime": "2026-12-04 17시 발표",
+             "informGrade": "서울 : 나쁨,경기북부 : 나쁨,경기남부 : 보통"},
+            {"informCode": "PM10", "informData": "2026-12-06", "dataTime": "2026-12-05 05시 발표",
+             "informGrade": "서울 : 보통,경기북부 : 좋음,경기남부 : 보통"},
+            {"informCode": "PM25", "informData": "2026-12-06", "dataTime": "2026-12-05 05시 발표",
+             "informGrade": "서울 : 좋음,경기북부 : 나쁨,경기남부 : 좋음"},
+            {"informCode": "PM25", "informData": "2026-12-05", "dataTime": "2026-12-05 05시 발표",
+             "informGrade": "서울 : 매우나쁨"},
+        ]
+        g = aw.forecast_grade(rows, "2026-12-06", "서울특별시")
+        self.assertEqual((aw.GRADES[g["grade"]], g["by"]), ("보통", "미세먼지"))  # 최신 발표(05시) 기준
+        g = aw.forecast_grade(rows, "2026-12-06", "경기도")
+        self.assertEqual((aw.GRADES[g["grade"]], g["by"]), ("나쁨", "초미세먼지"))  # 경기 남·북 중 나쁜 쪽
+        self.assertIsNone(aw.forecast_grade(rows, "2026-12-07", "서울특별시"))
 
 
 class ServerTests(unittest.TestCase):

@@ -115,7 +115,7 @@ def air_forecast(client: DataClient, date_iso: str, code: str = "PM25") -> list[
     text = client.get("airkorea", config.AIRKOREA_FORECAST, {
         **_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
         "searchDate": date_iso, "InformCode": code,
-    }, check=lambda t: _json_items(t, "에어코리아 예보"))
+    }, check=lambda t: _json_items(t, "에어코리아 예보"), hourly=True)  # 05·11·17·23시에 새 발표
     return _json_items(text, "에어코리아 예보")
 
 
