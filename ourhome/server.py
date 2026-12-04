@@ -65,12 +65,23 @@ MEMBERS_DOC = (
 )
 
 
+REGION_DOC = "region: 사는 곳. {ctpv:'부산광역시', sgg:'해운대구'} 또는 {address:'부산 해운대구'}."
+
+
+def _with_input_doc(fn):
+    """도구 설명에 members·region 모양을 붙인다. 없으면 모델이 relation·나이 같은 다른 키로 넘겨
+    서버가 구성원·지역을 못 읽었다(2026-12-05 빌더 Playground)."""
+    fn.__doc__ = (fn.__doc__ or "").rstrip() + "\n" + MEMBERS_DOC + "\n" + REGION_DOC
+    return fn
+
+
 # 빌더 도구 목록의 "요청 권한/외부 반영"에 보이는 표시: 네 도구 모두 공공 API를 읽기만 하고 아무것도 바꾸지 않는다.
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=True)
 
 
 @server.tool(name="check_school_meal", title="급식 알레르기 확인", annotations=READ_ONLY)
+@_with_input_doc
 def check_school_meal(as_of: str | None = None, family_id: int | str | None = None,
                       members: Members = None, member_name: str | None = None,
                       pasted_menu: str | None = None, region: Region = None) -> dict:
@@ -82,6 +93,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | str | None = No
 
 
 @server.tool(name="check_air_weather", title="질환별 공기·날씨 안내", annotations=READ_ONLY)
+@_with_input_doc
 def check_air_weather(as_of: str | None = None, family_id: int | str | None = None,
                       members: Members = None,
                       region: Region = None) -> dict:
@@ -93,6 +105,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | str | None = No
 
 
 @server.tool(name="check_medicine", title="일반약 병용 확인", annotations=READ_ONLY)
+@_with_input_doc
 def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                    family_id: int | str | None = None, members: Members = None,
                    as_of: str | None = None) -> dict:
@@ -103,6 +116,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
 
 
 @server.tool(name="find_family_support", title="가족 지원 찾기", annotations=READ_ONLY)
+@_with_input_doc
 def find_family_support(as_of: str | None = None, family_id: int | str | None = None,
                         members: Members = None,
                         region: Region = None, member_name: str | None = None) -> dict:
