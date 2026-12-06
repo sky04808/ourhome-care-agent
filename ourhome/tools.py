@@ -66,6 +66,14 @@ def _client(as_of: str | None) -> DataClient:
     return CLIENT_FACTORY(config.parse_date(as_of))
 
 
+def _day_word(client: DataClient) -> str:
+    """문장 속 날짜: 오늘 실시간이면 '오늘', 기준일 저장본·다른 날짜면 '12월 8일'(내일을 물었는데 '오늘'이라 하지 않게)."""
+    if client.as_of == config.today_kst() and not client.replaying:
+        return "오늘"
+    d = dt.date.fromisoformat(client.as_of)
+    return f"{d.month}월 {d.day}일"
+
+
 def _morning_hour(client: DataClient) -> int:
     """기준일 저장본·다른 날짜는 아침 7시 값. 오늘 실시간은 지금 시각(as_of 를 오늘로 적어 넘겼든 비웠든 같게)."""
     if client.replaying or client.as_of != config.today_kst():
@@ -104,6 +112,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
     client = _client(as_of)
     rep = Report(fam, client)
     date = client.as_of
+    day = _day_word(client)
     targets = families.find_member(fam, member_name)
 
     if pasted_menu:
@@ -179,10 +188,10 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
         for e in events:
             name = (e.get("EVENT_NM") or "").strip()
             if name and name != "해당없음":
-                rep.add("참고", m["name"], "학사일정", f"{school}: 오늘 학교 일정은 {name}", "NEIS 학사일정", school=school)
+                rep.add("참고", m["name"], "학사일정", f"{school}: {day} 학교 일정은 {name}", "NEIS 학사일정", school=school)
                 shown += 1
         if schedule_ok and not shown:  # 줄이 없으면 오류로 오해할 수 있어 '없음'도 알린다
-            rep.add("참고", m["name"], "학사일정", f"{school}: 오늘 NEIS에 올라온 학교 일정은 없어요.", "NEIS 학사일정",
+            rep.add("참고", m["name"], "학사일정", f"{school}: {day} NEIS에 올라온 학교 일정은 없어요.", "NEIS 학사일정",
                     school=school)
         # 식단을 먼저 본다: 학사일정에 쉬는 날로 적혀 있어도 식단이 올라와 있으면 그 식단이 맞다
         try:
@@ -194,7 +203,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             meal = None
         if meal is None and closed:
             why = (closed[0].get("EVENT_NM") or "").strip() or "휴업일"
-            rep.add("참고", m["name"], "급식", f"{school}: 오늘은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정",
+            rep.add("참고", m["name"], "급식", f"{school}: {day}은 {why}{josa(why, '이라/라')} 급식이 없어요.", "NEIS 학사일정",
                     school=school)
             continue
         if meal is None:
@@ -205,7 +214,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                     "NEIS 급식식단정보", school=school)
             continue
         dishes = allergy.parse_neis_dishes(meal.get("DDISH_NM", ""))
-        rep.add("참고", m["name"], "급식", f"{school} 오늘 급식: " + ", ".join(d["name"] for d in dishes),
+        rep.add("참고", m["name"], "급식", f"{school} {day} 급식: " + ", ".join(d["name"] for d in dishes),
                 "NEIS 급식식단정보", dishes=dishes, school=school)
         known, unknown = allergy.split_known(m.get("allergies") or [])
         _unknown_allergy(rep, m, unknown, "급식 알레르기")
@@ -213,11 +222,11 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
             hits = allergy.school_meal_hits(dishes, known)
             for h in hits:
                 rep.add("위험", m["name"], "급식 알레르기",
-                        f"오늘 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}{josa(h['allergens'][-1], '이/가')} 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
+                        f"{day} 급식 ‘{h['dish']}’에 {', '.join(h['allergens'])}{josa(h['allergens'][-1], '이/가')} 들어 있어요. 도시락이나 대체식을 챙겨 주세요.",
                         "NEIS 급식식단정보(알레르기 번호)", allergens=h["allergens"])
             if not hits:
                 rep.add("참고", m["name"], "급식 알레르기",
-                        f"오늘 급식에는 {', '.join(known)} 표시 메뉴가 없어요.", "NEIS 급식식단정보(알레르기 번호)")
+                        f"{day} 급식에는 {', '.join(known)} 표시 메뉴가 없어요.", "NEIS 급식식단정보(알레르기 번호)")
     return rep.done()
 
 
@@ -373,6 +382,9 @@ def _permit(client: DataClient, name: str) -> dict | None:
     return _permit_rows(client, name)[0]
 
 
+_FORM_AFTER = re.compile(r"(\d|정|캡슐|연질|내복|시럽|건조시럽|액|산|과립|현탁|츄어블|서방|이알|ER|에스|S|플러스|콜드|$)", re.I)
+
+
 def _same_brand_others(rows: list[dict], query: str, chosen: dict) -> list[str]:
     """같은 이름으로 시작하는 다른 허가 제품 가운데 성분이 다른 것(상표만 말했을 때 다른 제품일 수 있음)."""
     key = medicine.normalize_drug_name(query)
@@ -380,8 +392,9 @@ def _same_brand_others(rows: list[dict], query: str, chosen: dict) -> list[str]:
     out = set()
     for r in rows:
         name = r.get("ITEM_NAME") or ""
-        if not medicine.normalize_drug_name(name).startswith(key):
-            continue
+        norm = medicine.normalize_drug_name(name)
+        if not norm.startswith(key) or not _FORM_AFTER.match(norm[len(key):]):
+            continue  # '판콜에이' 뒤가 '치…'처럼 이어지면 다른 상표다. 제형·함량이 이어질 때만 같은 상표로 본다
         ings = {medicine.base_name(i) for i in medicine.ingredients_of([r])}
         if ings and ings != mine:
             out.add(medicine.product_key(name))
@@ -474,8 +487,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                         "식약처 의약품 제품 허가정보(영어 제품명)")
                 continue
             if hit is None and not failed:
-                rep.add("위험", m["name"], "복용 약 확인",
-                        f"‘{med['name']}’{josa(med['name'], '은/는')} 찾을 수 없는 약이에요. 약 봉투에 적힌 이름을 다시 확인해 주세요.",
+                # '혈압약'처럼 제품 이름이 아닌 말일 수 있어 위험이 아니라 할 일로 알린다
+                rep.add("할 일", m["name"], "복용 약 확인",
+                        f"‘{med['name']}’{josa(med['name'], '은/는')} 허가 제품 이름으로 찾지 못했어요. 약 봉투에 적힌 제품 이름을 알려 주시면 함께 드시는 약과 겹치는지도 확인할게요.",
                         "식약처 의약품 제품 허가정보")
                 continue
             label = med["name"]

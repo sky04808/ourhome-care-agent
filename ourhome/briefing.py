@@ -8,6 +8,7 @@
 - OURHOME_AGENT_URL: 배포된 에이전트 호출 주소(…/agent/v1/run). 없으면 알림을 만들지 않는다.
 - OURHOME_AGENT_KEY: 그 호출에 쓰는 x-api-key. 값은 로그·화면에 내보내지 않는다.
 - OURHOME_BRIEF_TOKEN: /briefing/run(지금 바로 만들기)에 필요한 비밀 값. 없으면 그 주소는 꺼진다.
+- OURHOME_PUBLIC_URL: 이 서버의 공개 주소(https://…cloudtype.app). 있으면 도구 결과에 알림 화면 전체 주소(page_url)를 준다.
 - OURHOME_BRIEF_DAILY_RESET=1: 날짜가 바뀌면 누가 바꿔 놓았든 기본 설정(07:00, 테스트 가족 3)으로 되돌린다(심사 기간용).
 - OURHOME_BRIEF_OPEN=1: 테스트 가족 질문이 아닌 질문도 저장한다. 알림 설정은 서버에 하나뿐이고 /briefing 은
   공개 화면이라, 켜면 누구나 바꾼 질문의 답이 공개된다. 여러 사용자용 알림(사용자별 저장·로그인)은 실서비스 과제.
@@ -126,6 +127,9 @@ def status(data: dict | None = None) -> dict:
         "next_run_kst": nxt.strftime("%Y-%m-%d %H:%M") if nxt else None,
         "agent_connected": bool(os.environ.get("OURHOME_AGENT_URL") and os.environ.get("OURHOME_AGENT_KEY")),
         "page": "/briefing",
+        # 심사위원이 알림 화면을 열어 볼 수 있게 전체 주소도 준다(OURHOME_PUBLIC_URL = 서버 공개 주소)
+        **({"page_url": os.environ["OURHOME_PUBLIC_URL"].rstrip("/") + "/briefing"}
+           if os.environ.get("OURHOME_PUBLIC_URL") else {}),
     }
 
 

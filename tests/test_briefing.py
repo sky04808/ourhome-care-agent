@@ -123,5 +123,11 @@ class BriefingTests(unittest.TestCase):
         self.assertEqual((data["enabled"], data["time"], data["question"]),
                          (True, briefing.DEFAULT_TIME, briefing.DEFAULT_QUESTION))
 
+    def test_page_url_from_public_url(self):
+        self.assertNotIn("page_url", briefing.status())
+        os.environ["OURHOME_PUBLIC_URL"] = "https://example.test/"
+        self.addCleanup(os.environ.pop, "OURHOME_PUBLIC_URL", None)
+        self.assertEqual(briefing.status()["page_url"], "https://example.test/briefing")
+
 if __name__ == "__main__":
     unittest.main()
