@@ -16,7 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import config, regions, tools
+from . import briefing, config, regions, tools
 
 log = logging.getLogger("ourhome")
 
@@ -173,6 +173,49 @@ def find_family_support(as_of: str | None = None, family_id: int | str | None = 
     return _run(tools.find_family_support, as_of, family_id, members, region, member_name)
 
 
+@server.tool(name="set_morning_briefing", title="아침 알림 설정",
+             annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                         idempotent_hint=True, open_world_hint=False))
+def set_morning_briefing(time: str | None = None, question: str | None = None,
+                         enabled: bool | None = None) -> dict:
+    """매일 아침 브리핑 알림의 시각과 질문을 저장한다. 그 시각이 되면 서버가 배포된 에이전트에게
+    question 을 보내 받은 답을 알림 화면(/briefing)에 띄운다.
+    time: '7시', '6시 반', '06:30'. question: 가족이 담긴 브리핑 질문(예: '테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?').
+    enabled: false 면 알림을 끈다. 아무 값 없이 부르면 지금 설정만 돌려준다."""
+    try:
+        return briefing.set_schedule(time, question, enabled)
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+
+
+@server.custom_route("/briefing", methods=["GET"], include_in_schema=False)
+async def briefing_page(request):
+    """휴대폰 알림 화면: 정해진 시각에 받은 브리핑을 알림 카드로 보여 준다."""
+    from starlette.responses import HTMLResponse
+    return HTMLResponse(briefing.page_html())
+
+
+@server.custom_route("/briefing.json", methods=["GET"], include_in_schema=False)
+async def briefing_json(request):
+    from starlette.responses import JSONResponse
+    data = briefing.load()
+    return JSONResponse({**briefing.status(data), "history": data["history"]})
+
+
+@server.custom_route("/briefing/run", methods=["POST"], include_in_schema=False)
+async def briefing_run(request):
+    """지금 바로 브리핑 만들기(시연 준비용). OURHOME_BRIEF_TOKEN 이 맞아야 한다."""
+    import anyio
+    import hmac
+    from starlette.responses import JSONResponse
+    token = os.environ.get("OURHOME_BRIEF_TOKEN", "")
+    given = request.headers.get("x-brief-token", "")
+    if not token or not hmac.compare_digest(token, given):
+        return JSONResponse({"ok": False, "error": "권한이 없어요"}, status_code=403)
+    entry = await anyio.to_thread.run_sync(briefing.run_now)
+    return JSONResponse({k: v for k, v in entry.items() if k != "text"} | {"page": "/briefing"})
+
+
 @server.custom_route("/health", methods=["GET"], include_in_schema=False)
 async def health(request):
     """배포 확인용. 키 값은 내보내지 않고 들어 있는지만 알려 준다."""
@@ -182,7 +225,8 @@ async def health(request):
     snaps = sorted(d.name for d in config.SNAPSHOT_DIR.iterdir() if d.is_dir()) if config.SNAPSHOT_DIR.exists() else []
     return JSONResponse({"ok": True, "today_kst": config.today_kst(), "snapshot_mode": config.snapshot_mode(),
                          "snapshots": snaps, "neis_key_set": bool(config.neis_key()),
-                         "data_go_kr_key_set": bool(config.data_go_kr_key()), **client_cache_status()})
+                         "data_go_kr_key_set": bool(config.data_go_kr_key()), **client_cache_status(),
+                         "briefing": briefing.status()})
 
 
 def port() -> int:
@@ -242,6 +286,7 @@ def main() -> None:
         server.run("stdio")
         return
     start_warm_up()
+    briefing.start()
     server.run("streamable-http",
                host=os.environ.get("OURHOME_HOST", "0.0.0.0"),
                port=port(),
