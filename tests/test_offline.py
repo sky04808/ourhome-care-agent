@@ -606,9 +606,10 @@ class ToolAnnotationTests(unittest.TestCase):
         import asyncio
         from ourhome import server as srv
         tools = asyncio.run(srv.server.list_tools())
-        self.assertEqual(len(tools), 4)
+        self.assertEqual(len(tools), 5)
         for t in tools:
-            self.assertTrue(t.annotations.read_only_hint, t.name)
+            # 공공 API 4개는 읽기만 하고, 아침 알림 설정만 서버에 시각을 저장한다(지우거나 되돌릴 수 없는 일은 없음)
+            self.assertEqual(t.annotations.read_only_hint, t.name != "set_morning_briefing", t.name)
             self.assertFalse(t.annotations.destructive_hint, t.name)
 
 
