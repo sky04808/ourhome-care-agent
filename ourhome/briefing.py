@@ -8,6 +8,9 @@
 - OURHOME_AGENT_URL: 배포된 에이전트 호출 주소(…/agent/v1/run). 없으면 알림을 만들지 않는다.
 - OURHOME_AGENT_KEY: 그 호출에 쓰는 x-api-key. 값은 로그·화면에 내보내지 않는다.
 - OURHOME_BRIEF_TOKEN: /briefing/run(지금 바로 만들기)에 필요한 비밀 값. 없으면 그 주소는 꺼진다.
+- OURHOME_BRIEF_DAILY_RESET=1: 날짜가 바뀌면 누가 바꿔 놓았든 기본 설정(07:00, 테스트 가족 3)으로 되돌린다(심사 기간용).
+- OURHOME_BRIEF_OPEN=1: 테스트 가족 질문이 아닌 질문도 저장한다. 알림 설정은 서버에 하나뿐이고 /briefing 은
+  공개 화면이라, 켜면 누구나 바꾼 질문의 답이 공개된다. 여러 사용자용 알림(사용자별 저장·로그인)은 실서비스 과제.
 """
 from __future__ import annotations
 
@@ -30,6 +33,9 @@ log = logging.getLogger("ourhome.briefing")
 DEFAULT_TIME = "07:00"
 DEFAULT_QUESTION = "테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?"
 KEEP = 7  # 알림 화면에 남기는 지난 브리핑 수
+MAX_RUNS_PER_DAY = 6  # 시각을 계속 바꿔 호출을 늘리는 것을 막는다
+CATCH_UP_SECONDS = 3600  # 그 시각에 서버가 꺼져 있었으면 1시간 안에는 늦게라도 보낸다
+_FAMILY_Q = re.compile(r"테스트\s*가족\s*([1-4])")
 _lock = threading.Lock()
 
 
@@ -69,8 +75,8 @@ def _save(data: dict) -> None:
 def parse_time(text: str) -> str:
     """'7시', '6시 반', '오전 6:30', '06:30', '7' → 'HH:MM'. 알 수 없으면 ValueError."""
     t = (text or "").strip().replace(" ", "")
-    pm = t.startswith("오후") or t.lower().startswith("pm")
-    t = re.sub(r"^(오전|오후|아침|저녁|am|pm)", "", t, flags=re.I)
+    pm = t.startswith(("오후", "저녁", "밤")) or t.lower().startswith("pm")
+    t = re.sub(r"^(오전|오후|아침|저녁|밤|am|pm)", "", t, flags=re.I)
     m = re.fullmatch(r"(\d{1,2})(?::|시)?(?:(\d{1,2})분?|(반))?(?:시)?", t)
     if not m:
         raise ValueError("알림 시각은 '7시', '6시 반', '06:30'처럼 알려 주세요.")
@@ -83,14 +89,29 @@ def parse_time(text: str) -> str:
     return f"{h:02d}:{minute:02d}"
 
 
+def check_question(question: str) -> str:
+    """알림 질문은 테스트 가족 브리핑 문장으로만 저장한다(공개 화면에 다른 사람의 가족 정보·임의 문장이 뜨지 않게)."""
+    q = " ".join((question or "").split())[:300]
+    if os.environ.get("OURHOME_BRIEF_OPEN") == "1":
+        return q
+    m = _FAMILY_Q.search(q)
+    if not m:
+        raise ValueError("지금은 심사용 데모라 테스트 가족 1~4의 아침 알림만 설정할 수 있어요. "
+                         "예) 테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?")
+    return f"테스트 가족 {m.group(1)}, 오늘 우리 집 챙길 거 뭐야?"
+
+
 def set_schedule(time_text: str | None = None, question: str | None = None, enabled: bool | None = None) -> dict:
     """알림 시각·질문을 저장한다(MCP 도구 set_morning_briefing 이 부른다)."""
     with _lock:
         data = load()
+        if question and question.strip():
+            data["question"] = check_question(question)
         if time_text:
             data["time"] = parse_time(time_text)
-        if question and question.strip():
-            data["question"] = question.strip()[:300]
+            now = dt.datetime.now(config.KST)
+            if now.strftime("%H:%M") >= data["time"]:  # 이미 지난 시각으로 바꾸면 오늘은 보내지 않고 내일부터
+                data["last_run"] = f"{now.date()} {data['time']}"
         if enabled is not None:
             data["enabled"] = bool(enabled)
         _save(data)
@@ -121,9 +142,9 @@ def _request_body(question: str) -> bytes:
     tpl = os.environ.get("OURHOME_AGENT_BODY")
     if tpl:
         return tpl.replace("{question}", json.dumps(question, ensure_ascii=False)[1:-1]).encode("utf-8")
-    # 세션을 날짜마다 새로 둔다: 어제 대화가 오늘 브리핑에 섞이지 않게(재실행 일관성)
+    # 세션을 실행마다 새로 둔다: 앞 대화가 브리핑에 섞이지 않게(재실행 일관성)
     body = {"input_value": question, "input_type": "chat", "output_type": "chat",
-            "session_id": f"morning-briefing-{config.today_kst()}"}
+            "session_id": f"morning-briefing-{dt.datetime.now(config.KST):%Y%m%d-%H%M%S}"}
     return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
@@ -152,7 +173,10 @@ def call_agent(question: str, timeout: float = 180) -> str:
     req = urllib.request.Request(url, data=_request_body(question), method="POST",
                                  headers={"Content-Type": "application/json", "x-api-key": key})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return extract_text(json.loads(r.read().decode("utf-8")))
+        text = extract_text(json.loads(r.read().decode("utf-8")))
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("에이전트 응답에 답 글이 없어요")
+    return text
 
 
 def run_now(caller=call_agent) -> dict:
@@ -175,18 +199,50 @@ def run_now(caller=call_agent) -> dict:
     return entry
 
 
-def _loop() -> None:
-    last_key = None
-    while True:
+def due(data: dict, now: dt.datetime) -> str | None:
+    """지금 보내야 하면 그 열쇠('YYYY-MM-DD HH:MM'), 아니면 None. 1시간 안에 놓친 알림은 보충한다."""
+    if not data.get("enabled"):
+        return None
+    h, m = (int(x) for x in data["time"].split(":"))
+    late = (now - now.replace(hour=h, minute=m, second=0, microsecond=0)).total_seconds()
+    key = f"{now.date()} {data['time']}"
+    runs = (data.get("runs") or {}).get(str(now.date()), 0)
+    if 0 <= late < CATCH_UP_SECONDS and data.get("last_run") != key and runs < MAX_RUNS_PER_DAY:
+        return key
+    return None
+
+
+def tick(now: dt.datetime | None = None, last_day: dt.date | None = None, caller=None,
+         retry_wait: float = 300) -> dt.date:
+    """타이머 한 바퀴. 보낼 차례면 먼저 기록해 두고(재시작해도 두 번 보내지 않게) 브리핑을 만든다."""
+    now = now or dt.datetime.now(config.KST)
+    if os.environ.get("OURHOME_BRIEF_DAILY_RESET") == "1" and last_day not in (None, now.date()):
+        with _lock:  # 심사 기간: 누가 바꿔 놓아도 날이 바뀌면 기본값으로
+            data = load()
+            data.update(time=DEFAULT_TIME, question=DEFAULT_QUESTION, enabled=True)
+            _save(data)
+    with _lock:
         data = load()
-        now = dt.datetime.now(config.KST)
-        key = f"{now.date()} {data['time']}"
-        if data["enabled"] and now.strftime("%H:%M") == data["time"] and key != last_key:
-            last_key = key
-            entry = run_now()
-            if not entry["ok"]:  # 한 번 실패하면 5분 뒤 한 번 더
-                time.sleep(300)
-                run_now()
+        key = due(data, now)
+        if key:
+            data["last_run"] = key
+            data["runs"] = {str(now.date()): (data.get("runs") or {}).get(str(now.date()), 0) + 1}
+            _save(data)
+    if key:
+        caller = caller or call_agent
+        if not run_now(caller)["ok"]:  # 한 번 실패하면 5분 뒤 한 번 더
+            time.sleep(retry_wait)
+            run_now(caller)
+    return now.date()
+
+
+def _loop() -> None:
+    last_day = None
+    while True:
+        try:
+            last_day = tick(last_day=last_day)
+        except Exception:  # noqa: BLE001  # 타이머가 죽으면 그 뒤 알림이 모두 사라진다
+            log.exception("아침 알림 타이머 오류")
         time.sleep(20)
 
 

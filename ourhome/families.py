@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from functools import lru_cache
 
 from . import config, regions
@@ -21,7 +22,8 @@ def _fixtures() -> dict:
 
 
 def test_family(family_id: int | str) -> dict:
-    fam = _fixtures().get(str(family_id))
+    digits = re.findall(r"\d+", str(family_id))  # '테스트 가족 3', '3번'으로 넘겨도 3번
+    fam = _fixtures().get(digits[0] if digits else str(family_id))
     if fam is None:
         raise ValueError(f"테스트 가족 {family_id}번은 없어요. 1~4번 중에서 골라 주세요.")
     return copy.deepcopy(fam)
@@ -39,12 +41,15 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
     if isinstance(region, str):  # '부산 해운대구'처럼 글자로 넘긴 경우
         region = {"address": region} if region.strip() else None
     if members:
-        fam["members"] = copy.deepcopy(members)
+        # 테스트 가족을 불러온 채 일부만 고쳐 넘기면 원본 위에 덮어쓴다(학교 코드·복용 약이 사라지지 않게)
+        fam["members"] = _merge_members(fam["members"], members) if family_id else copy.deepcopy(members)
     if region:
         old = fam.get("region", {})
-        moved = any(region.get(k) and region.get(k) != old.get(k) for k in ("ctpv", "sgg", "address"))
-        # 다른 동네를 말하면 테스트 가족의 측정소·격자 값을 버리고 새로 찾는다
-        fam["region"] = dict(region) if moved else {**old, **region}
+        if not (old and _same_place(old, region)):
+            moved = any(region.get(k) and region.get(k) != old.get(k) for k in ("ctpv", "sgg", "address"))
+            # 다른 동네를 말하면 테스트 가족의 측정소·격자 값을 버리고 새로 찾는다
+            fam["region"] = dict(region) if moved else {**old, **region}
+        # 같은 곳을 다시 말한 것이면('서울 강남구', '서울') 확인된 원본 값(측정소·특보 구역)을 그대로 쓴다
     if fam.get("region"):
         fam["region"] = regions.complete(fam["region"])
     if household is not None:
@@ -56,7 +61,50 @@ def resolve(family_id: int | None = None, members: list[dict] | None = None,
     return fam
 
 
+def _same_place(old: dict, region: dict) -> bool:
+    try:
+        new = regions.complete(dict(region))
+    except (regions.RegionError, ValueError):
+        return False
+    return bool(new.get("ctpv") and new.get("ctpv") == old.get("ctpv") and new.get("sgg") in (None, "", old.get("sgg")))
+
+
+def _merge_members(base: list[dict], given) -> list[dict]:
+    """같은 호칭은 원본 위에 말한 값만 덮어쓰고, 말하지 않은 값과 사람은 그대로 둔다. 새 호칭은 더한다."""
+    out = copy.deepcopy(base)
+    names = [m.get("name") for m in out]
+    for g in given:
+        g = _maybe_json(g)
+        g = _rename(g, MEMBER_KEYS) if isinstance(g, dict) else {"name": str(g)}
+        name = str(g.get("name") or "").strip()
+        if names.count(name) != 1:
+            out.append(g)
+            continue
+        old = out[names.index(name)]
+        for k, v in g.items():
+            if v is None or k == "name" or k not in MEMBER_KEYS:
+                continue
+            old_school = old.get("school") if isinstance(old.get("school"), dict) else {}
+            if k == "school" and old_school.get("code"):
+                new_name = v.get("name") if isinstance(v, dict) else v
+                if not new_name or str(new_name) in (old_school.get("name") or ""):
+                    continue  # 같은 학교면 확인된 학교 코드를 지킨다
+            if k == "medicines" and isinstance(v, list):
+                times = {d.get("name"): d.get("times") for d in old.get("medicines") or [] if isinstance(d, dict)}
+                v = [({"name": d} if isinstance(d, str) else dict(d)) for d in v if isinstance(d, (str, dict))]
+                for d in v:  # 복용 시간을 말하지 않았으면 원본 시간을 쓴다
+                    if not d.get("times") and times.get(d.get("name")):
+                        d["times"] = times[d["name"]]
+            old[k] = v
+    return out
+
+
 LIST_FIELDS = ("allergies", "conditions", "household")
+_NONE_WORDS = {"없음", "없어요", "없다", "없습니다", "해당없음", "none", "no", "n/a", "na", "null", "nil", "-", "x"}
+
+
+def _is_none_word(v) -> bool:
+    return re.sub(r"\s+", "", str(v)).lower() in _NONE_WORDS
 
 # 모델이 도구 설명과 다른 키 이름(한글·비슷한 영어)으로 넘겨도 같은 뜻으로 읽는다.
 # 2026-12-05 빌더 Playground: 직접 입력한 가족이 '구성원1·구성원2', '지역을 알려 주세요'로 되물어짐
@@ -114,10 +162,12 @@ def _as_list(value) -> list[str]:
     if value is None:
         return []
     if isinstance(value, str):
-        return [v.strip() for v in value.replace("·", ",").split(",") if v.strip()]
-    if not isinstance(value, (list, tuple, set)):
-        value = [value]
-    return [str(v).strip() for v in value if v is not None and str(v).strip()]
+        out = [v.strip() for v in value.replace("·", ",").split(",") if v.strip()]
+    else:
+        if not isinstance(value, (list, tuple, set)):
+            value = [value]
+        out = [str(v).strip() for v in value if v is not None and str(v).strip()]
+    return [v for v in out if not _is_none_word(v)]  # '없음'을 알레르기 이름으로 읽지 않는다
 
 
 def _normalize_member(m, index: int) -> dict:
@@ -141,7 +191,7 @@ def _normalize_member(m, index: int) -> dict:
         for d in meds or []:
             if isinstance(d, str):
                 d = {"name": d}
-            if isinstance(d, dict) and d.get("name"):
+            if isinstance(d, dict) and d.get("name") and not _is_none_word(d["name"]):
                 d = dict(d)
                 d["times"] = _as_list(d.get("times"))
                 fixed.append(d)
@@ -162,7 +212,7 @@ def _check_age(m: dict) -> None:
         digits = "".join(ch for ch in str(age) if ch.isdigit())
         if not digits:
             raise ValueError(f"{m.get('name', '구성원')}의 나이를 숫자로 알려 주세요. 예) 10")
-        n = int(digits)
+        n = int(digits) // 12 if "개월" in str(age) else int(digits)  # '9개월' → 0세
     if not 0 <= n <= 120:
         raise ValueError(f"{m.get('name', '구성원')}의 나이({age})를 다시 확인해 주세요.")
     m["age"] = n
@@ -183,6 +233,10 @@ def find_member(fam: dict, name: str | None) -> list[dict]:
     if not name:
         return fam["members"]
     hit = [m for m in fam["members"] if m.get("name") == name]
+    if not hit:  # 같은 호칭이 둘일 때 안내한 '아들(9세)', 또는 '9살 아들'
+        ages = re.findall(r"(\d+)\s*(?:세|살)", name)
+        bare = re.sub(r"\(?\s*\d+\s*(?:세|살)\s*\)?", "", name).strip()
+        hit = [m for m in fam["members"] if m.get("name") == bare and (not ages or m.get("age") == int(ages[0]))]
     if not hit:
         names = labels(fam["members"])
         raise ValueError(f"'{name}'{josa(name, '이라는/라는')} 가족 구성원이 없어요. 지금 가족: {names}")

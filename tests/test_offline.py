@@ -38,10 +38,14 @@ class Base(unittest.TestCase):
         # 기준일 당일 아침에 실행하는 상황으로 맞춘다(특보는 당일·저장본에서만 본다)
         self._today = tools.config.today_kst
         tools.config.today_kst = lambda: "2026-12-08"
+        # 가짜 '오늘'이라 측정 시각은 지금 시각이 아니라 기준 시각(7시)으로 고정한다
+        self._hour = tools._morning_hour
+        tools._morning_hour = lambda client: tools.config.MORNING_HOUR
 
     def tearDown(self):
         tools.CLIENT_FACTORY = self._orig
         tools.config.today_kst = self._today
+        tools._morning_hour = self._hour
 
     @staticmethod
     def texts(result, topic=None, level=None):
@@ -279,13 +283,13 @@ class SnapshotTests(unittest.TestCase):
         text = "<response><header><resultCode>30</resultCode><resultMessage>NO DATA FOUND</resultMessage></header></response>"
         self.assertEqual(datagokr._xml_items(text, "지자체복지서비스", "servList"), [])
 
-    def test_http_error_shows_body_without_key(self):
+    def test_http_error_keeps_body_out_of_answer(self):
         import requests
         from ourhome import client as client_mod
 
         class Resp:
             status_code = 400
-            text = "<error>bad request serviceKey=SECRET123</error>"
+            text = "<error>bad request serviceKey=SECRET123 SECRET%2B1</error>"
 
         def boom(*a, **k):
             raise requests.HTTPError(response=Resp())
@@ -293,12 +297,14 @@ class SnapshotTests(unittest.TestCase):
         client_mod.requests.get, client_mod.time.sleep = boom, lambda s: None
         try:
             with self.assertRaises(DataUnavailable) as ctx:
-                client_mod._http_get("https://x/getDrugPrdtPrmsnInq08", {"serviceKey": "SECRET123"})
+                with self.assertLogs("ourhome.client", "WARNING") as logs:
+                    client_mod._http_get("https://x/getDrugPrdtPrmsnInq08", {"serviceKey": "SECRET+1"})
         finally:
             client_mod.requests.get, client_mod.time.sleep = orig_get, orig_sleep
         self.assertIn("HTTP 400", ctx.exception.reason)
-        self.assertIn("bad request", ctx.exception.reason)
-        self.assertNotIn("SECRET123", ctx.exception.reason)
+        self.assertNotIn("<error>", ctx.exception.reason)  # 기관 오류 본문은 답에 넣지 않는다
+        self.assertIn("bad request", logs.output[0])  # 서버 로그에는 남긴다
+        self.assertNotIn("SECRET%2B1", logs.output[0])  # URL 인코딩된 키도 가린다
 
     def test_quota_error_is_short_and_readable(self):
         """공공데이터포털 이용 한도(429)는 XML 대신 짧은 이유로 안내한다."""
@@ -540,7 +546,7 @@ class ScenarioTests(Base):
         self.assertIn("기독탄신일 공휴일이라 급식이 없어요.", self.texts(xmas, "급식"))
 
         march = tools.check_school_meal("2027-03-02", 3, family3_with_school(), member_name="아들")
-        self.assertTrue(any(t.endswith("학교가 아직 이날 식단을 올리지 않았어요.") for t in self.texts(march, "급식")))
+        self.assertTrue(any("학교가 아직 이날 식단을 올리지 않았어요. 알레르기 확인을 하지 못했으니" in t for t in self.texts(march, "급식")))
 
     def test_s7_daycare_pasted_menu(self):
         r = tools.check_school_meal(family_id=2, member_name="아들",
@@ -1403,3 +1409,136 @@ class WelfareHouseholdWordsTests(Base):
                 r = tools.find_family_support(members=[{"name": "가족", "age": age, "household": [word]}],
                                               region="서울 종로구")
                 self.assertIn("items", r)
+
+
+class ReleaseReviewTests(Base):
+    """2026-12-06 릴리즈 전 검수에서 나온 문제들."""
+
+    def _patch_dur(self, fn):
+        orig = tools.datagokr.dur
+        tools.datagokr.dur = fn
+        self.addCleanup(setattr, tools.datagokr, "dur", orig)
+
+    def test_allergy_phrases_are_understood(self):
+        for words, want in ((["땅콩, 우유"], ["땅콩", "우유"]), (["심한 땅콩 알레르기"], ["땅콩"]),
+                            (["계란 흰자"], ["난류"]), (["달걀(흰자)"], ["난류"]), (["땅콩과 호두"], ["땅콩", "호두"]),
+                            (["밀(글루텐)"], ["밀"]), (["메밀국수"], ["메밀"]), (["땅콩류"], ["땅콩"])):
+            self.assertEqual(allergy.split_known(words), (want, []), words)
+        self.assertEqual(allergy.split_known(["키위"]), ([], ["키위"]))
+        self.assertEqual(allergy.split_known(["사과 알레르기"]), ([], ["사과"]))  # '과'를 조사로 잘라 '사'로 읽지 않음
+        self.assertEqual(allergy.split_known(["땅콩과 키위"]), (["땅콩"], ["키위"]))
+
+    def test_pasted_menu_does_not_say_none(self):
+        m = [{"name": "딸", "age": 5, "allergies": ["달걀"], "school": {"type": "daycare"}}]
+        r = tools.check_school_meal(as_of="2026-12-08", members=m, pasted_menu="오므라이스, 미역국, 사과")
+        self.assertTrue(any("오므라이스" in t for t in self.texts(r, level="위험")))
+        clear = self.texts(r, level="참고")
+        self.assertTrue(clear and all("해당 없음" not in t and "선생님께 확인" in t for t in clear))
+
+    def test_unchecked_meal_for_allergic_child_is_todo(self):
+        m = [{"name": "딸", "age": 5, "allergies": ["달걀"], "school": {"type": "daycare"}}]
+        r = tools.check_school_meal(as_of="2026-12-08", members=m)
+        self.assertTrue(self.texts(r, "급식", level="할 일"))
+        m[0]["allergies"] = []
+        r = tools.check_school_meal(as_of="2026-12-08", members=m)
+        self.assertFalse(self.texts(r, "급식", level="할 일"))
+
+    def test_none_words_do_not_make_items(self):
+        m = [{"name": "할머니", "age": 75, "allergies": ["없음"], "medicines": [{"name": "없음"}]}]
+        fam = families.resolve(None, m)
+        self.assertEqual((fam["members"][0]["allergies"], fam["members"][0]["medicines"]), ([], []))
+        self.assertEqual(families.resolve(None, [{"name": "딸", "age": "9개월"}])["members"][0]["age"], 0)
+
+    def test_profile_edit_keeps_school_and_medicines(self):
+        fam = families.resolve(3, [{"name": "아들", "allergies": ["땅콩", "우유"]}])
+        son = next(m for m in fam["members"] if m["name"] == "아들")
+        self.assertEqual(son["school"]["code"], "7091418")
+        self.assertEqual(son["allergies"], ["땅콩", "우유"])
+        self.assertEqual(len(next(m for m in fam["members"] if m["name"] == "할머니")["medicines"]), 5)
+        self.assertEqual(families.resolve("테스트 가족 3")["name"], families.resolve(3)["name"])
+
+    def test_same_region_keeps_fixture_station(self):
+        for reg in ({"address": "서울 강남구"}, "서울", {"ctpv": "서울특별시", "sgg": "강남구"}):
+            self.assertEqual(families.resolve(3, None, reg)["region"].get("station"), "강남구", reg)
+        self.assertIsNone(families.resolve(3, None, "부산 해운대구")["region"].get("station"))
+
+    def test_same_title_members_by_age(self):
+        fam = families.resolve(None, [{"name": "아들", "age": 9}, {"name": "아들", "age": 24}])
+        self.assertEqual(families.find_member(fam, "아들(9세)")[0]["age"], 9)
+        self.assertEqual(families.find_member(fam, "24살 아들")[0]["age"], 24)
+
+    def test_age_rule(self):
+        self.assertTrue(medicine.age_rule_applies("12세 미만", 9))
+        self.assertFalse(medicine.age_rule_applies("12세 미만", 17))
+        self.assertIsNone(medicine.age_rule_applies("", 9))
+        self.assertIsNone(medicine.age_rule_applies("6개월 미만", 0))
+        self.assertTrue(medicine.age_rule_applies("6개월 이상 12세 미만", 9))
+        self.assertEqual(medicine.age_rule_text({"PROHBT_CONTENT": "만 12세 미만 소아에게 투여하지 말 것"}), "12세미만")
+
+    def test_age_taboo_checks_age_and_product(self):
+        row = {"INGR_NAME": "슈도에페드린", "PROHBT_CONTENT": "12세 미만 소아에는 투여하지 말 것"}
+
+        def dur(client, kind, item, rows=100):
+            return [row] if kind == "특정연령대금기" else []
+        self._patch_dur(dur)
+        kid = tools.check_medicine("판콜에이", "아들", members=[{"name": "아들", "age": 9}], as_of="2026-12-08")
+        self.assertTrue(self.texts(kid, "특정연령대금기", level="위험"))
+        teen = tools.check_medicine("판콜에이", "아들", members=[{"name": "아들", "age": 17}], as_of="2026-12-08")
+        self.assertFalse(self.texts(teen, "특정연령대금기"))
+        # 같은 성분의 다른 제품 기준이면 '위험'이라고 단정하지 않는다
+        self._patch_dur(lambda client, kind, item, rows=100: [])
+        orig = tools._dur_by_ingredient
+        tools._dur_by_ingredient = lambda client, kind, ing: [row] if kind == "특정연령대금기" else []
+        self.addCleanup(setattr, tools, "_dur_by_ingredient", orig)
+        other = tools.check_medicine("판콜에이", "아들", members=[{"name": "아들", "age": 9}], as_of="2026-12-08")
+        self.assertFalse(self.texts(other, "특정연령대금기", level="위험"))
+        self.assertTrue(self.texts(other, "특정연령대금기", level="할 일"))
+
+    def test_dur_failure_does_not_say_nothing_found(self):
+        def dur(*a, **k):
+            raise DataUnavailable("DUR", "응답 없음")
+        self._patch_dur(dur)
+        r = tools.check_medicine("판콜에이", "할머니", family_id=3, as_of="2026-12-08")
+        texts = self.texts(r, "병용 확인")
+        self.assertTrue(texts and all("없었어요" not in t for t in texts))
+        self.assertTrue(self.texts(r, "병용 확인", level="할 일"))
+        self.assertIn("끝나지 않았습니다", r["pharmacist_memo"])
+
+    def test_empty_mixture_name_is_not_a_match(self):
+        self._patch_dur(lambda client, kind, item, rows=100: [{"MIXTURE_ITEM_NAME": "", "INGR_KOR_NAME": "가",
+                                                               "MIXTURE_INGR_KOR_NAME": ""}] if kind == "병용금기" else [])
+        r = tools.check_medicine("판콜에이", "할머니", family_id=3, as_of="2026-12-08")
+        self.assertFalse(self.texts(r, "병용금기"))
+
+    def test_checked_product_is_named(self):
+        r = tools.check_medicine("울트라셋", "엄마", members=[{"name": "엄마", "age": 40}], as_of="2026-12-08")
+        self.assertTrue(any("울트라셋이알서방정" in t for t in self.texts(r, "약 이름")))
+        # 같은 이름으로 시작하는 제품의 성분이 다르면 어떤 제품으로 봤는지 밝히고 전체 이름을 묻는다
+        rows = [{"ITEM_NAME": "타이레놀정500밀리그람", "ITEM_INGR_NAME": "Acetaminophen"},
+                {"ITEM_NAME": "타이레놀콜드에스정", "ITEM_INGR_NAME": "Acetaminophen/Chlorpheniramine Maleate"}]
+        self.assertEqual(tools._same_brand_others(rows, "타이레놀", rows[0]), ["타이레놀콜드에스정"])
+
+    def test_dates(self):
+        self.assertEqual(tools.config.parse_date("2026-12-08T07:00:00"), "2026-12-08")
+        self.assertEqual(tools.config.parse_date("오늘"), "2026-12-08")
+        self.assertEqual(tools.config.parse_date("내일"), "2026-12-09")
+        self.assertEqual(tools.config.parse_date("12월 9일"), "2026-12-09")
+        with self.assertRaises(ValueError):
+            tools.config.parse_date("다음주")
+
+    def test_tomorrow_forecast_area_for_merged_province(self):
+        self.assertEqual(aw.forecast_areas("전남광주통합특별시"), ["광주", "전남"])
+
+    def test_seoul_zone_warning(self):
+        gangnam = regions.complete({"address": "서울 강남구"})["warn_area"]
+        mapo = regions.complete({"address": "서울 마포구"})["warn_area"]
+        for text in ("o 호우주의보 : 서울(동남권, 서남권), 경기도(광명)", "o 호우주의보 : 서울동남권, 서울서남권"):
+            self.assertTrue(aw.parse_warnings(text, gangnam), text)
+            self.assertFalse(aw.parse_warnings(text, mapo), text)
+        self.assertTrue(aw.parse_warnings("o 한파주의보 : 서울", mapo))
+
+    def test_dry_warning_is_note(self):
+        w = aw.parse_warnings("o 건조주의보 : 서울", "서울")
+        self.assertEqual(w[0]["kind"], "건조")
+        self.assertIn("건조", aw.MILD_WARNINGS)
+        self.assertNotIn("기상 정보를 확인해 주세요", w[0]["advice"])

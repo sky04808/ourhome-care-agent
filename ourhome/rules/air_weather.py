@@ -85,6 +85,7 @@ FORECAST_AREAS = {
     "울산": ["울산"], "세종": ["세종"], "경기": ["경기북부", "경기남부"], "강원": ["영서", "영동"],
     "충청북": ["충북"], "충청남": ["충남"], "전라북": ["전북"], "전북": ["전북"], "전라남": ["전남"],
     "경상북": ["경북"], "경상남": ["경남"], "제주": ["제주"],
+    "전남광주": ["광주", "전남"],  # 통합특별시: 두 권역 가운데 나쁜 쪽
 }
 
 
@@ -179,7 +180,11 @@ WARNING_ADVICE = {
     "호우": "비가 많이 와요. 하천·지하 공간을 피해 주세요.",
     "태풍": "외출을 자제하고 학교·기관 안내를 확인해 주세요.",
     "황사": "마스크를 쓰고 실외활동을 줄여 주세요.",
+    "건조": "불씨 관리에 주의하고 실내 습도를 챙겨 주세요.",
+    "풍랑": "바닷가 나들이와 배편 이용을 조심해 주세요.",
 }
+# 가족 건강에 직접 닿지 않는 특보는 '위험'이 아니라 '참고'로 알린다(겨울 서울에 잦은 건조주의보 등)
+MILD_WARNINGS = ("건조", "풍랑")
 
 
 def _area_groups(areas: str) -> list[tuple[str, list[str]]]:
@@ -214,6 +219,10 @@ def area_hit(areas: str, spec: str | dict) -> bool:
         return bool(spec) and spec in areas
     headers, zones = spec.get("headers", []), spec.get("zones", [])
     for head, items in _area_groups(areas):
+        if head not in headers and not items:  # '서울동남권'처럼 묶음 이름에 구역을 붙여 쓴 경우
+            h = next((h for h in headers if head.startswith(h) and head != h), None)
+            if h:
+                head, items = h, [head]
         if head in headers:
             if not items or any(i.startswith(z) for i in items for z in zones):
                 return True

@@ -18,6 +18,7 @@ import re
 import tempfile
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Callable
 
@@ -109,16 +110,20 @@ def _http_get(url: str, params: dict) -> str:
     resp = getattr(last_err, "response", None)
     if resp is not None:
         body = " ".join((resp.text or "").split())
-        for k in SECRET_PARAMS:  # 응답에 키가 되돌아오는 경우를 대비해 가린다
+        for k in SECRET_PARAMS:  # 응답에 키가 되돌아오는 경우를 대비해 가린다(URL 인코딩된 모양까지)
             if params.get(k):
-                body = body.replace(str(params[k]), "***")
+                raw = str(params[k])
+                for shown in {raw, urllib.parse.quote(raw, safe=""), urllib.parse.quote_plus(raw)}:
+                    body = body.replace(shown, "***")
         code = _api_error_code(body)
         if resp.status_code == 429 or "LIMITED_NUMBER" in code:
             # 공공데이터포털 이용 한도. 사용자 안내 문장에 XML 이 그대로 나가지 않게 짧게 쓴다.
             when = "1초당" if "PER_SECOND" in code else "하루"
             detail = f"기관 API {when} 이용 한도 초과, HTTP {resp.status_code}" + (f" {code}" if code else "")
         else:
-            detail = f"HTTP {resp.status_code}" + (f": {body[:150]}" if body else "")
+            # 기관 오류 본문(HTML·XML)은 사용자 답에 넣지 않고 서버 로그에만 남긴다
+            log.warning("기관 오류 응답 %s HTTP %s: %s", url.split("/")[-1], resp.status_code, body[:300])
+            detail = f"HTTP {resp.status_code}" + (f" {code}" if code else "")
     else:
         detail = type(last_err).__name__
     raise DataUnavailable(url.split("/")[-1], f"응답 없음 ({detail})")

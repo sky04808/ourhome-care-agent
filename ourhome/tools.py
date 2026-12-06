@@ -1,4 +1,4 @@
-"""우리집 돌봄 MCP 도구 4개의 본체.
+"""우리집 돌봄 MCP 조회 도구 4개의 본체(아침 알림 설정은 briefing.py).
 
 모든 판정은 여기서 공공데이터와 규칙으로 끝낸다. 에이전트(LLM)는 결과를 문장으로만 옮긴다.
 각 도구는 같은 모양의 결과를 돌려준다:
@@ -66,8 +66,9 @@ def _client(as_of: str | None) -> DataClient:
     return CLIENT_FACTORY(config.parse_date(as_of))
 
 
-def _morning_hour(as_of: str | None) -> int:
-    if as_of:
+def _morning_hour(client: DataClient) -> int:
+    """기준일 저장본·다른 날짜는 아침 7시 값. 오늘 실시간은 지금 시각(as_of 를 오늘로 적어 넘겼든 비웠든 같게)."""
+    if client.replaying or client.as_of != config.today_kst():
         return config.MORNING_HOUR
     return max(dt.datetime.now(config.KST).hour, 1)
 
@@ -121,8 +122,10 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                         f"‘{h['dish']}’에 {names}{josa(names, '이/가')} 들어갈 수 있어요. 선생님께 재료를 확인해 주세요.",
                         "식단표 + 식약처 알레르기 표시 대상 재료 사전", allergens=h["allergens"])
             if clear:
+                # 메뉴 이름만으로는 양념·반죽 속 재료를 알 수 없으니 '해당 없음'이라고 단정하지 않는다
                 rep.add("참고", m["name"], "식단(붙여넣기)",
-                        f"{', '.join(clear)}: {', '.join(known)} 해당 없음.",
+                        f"{', '.join(clear)}: 메뉴 이름에는 {', '.join(known)} 관련 낱말이 보이지 않아요. "
+                        "양념·반죽 속 재료는 이름만으로 알 수 없으니 선생님께 확인해 주세요.",
                         "식단표 + 식약처 알레르기 표시 대상 재료 사전")
         return rep.done()
 
@@ -141,7 +144,8 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
         sch = m["school"]
         # 유치원·어린이집은 NEIS 급식 정보가 없다(이름만 넘겨도 학교 검색으로 보내지 않는다)
         if sch.get("type") == "daycare" or any(k in (sch.get("name") or "") for k in ("어린이집", "유치원")):
-            rep.add("참고", m["name"], "급식",
+            # 알레르기가 있는 아이인데 식단을 확인하지 못했으면 '위험 없음'으로 보이지 않게 할 일로 올린다
+            rep.add("할 일" if m.get("allergies") else "참고", m["name"], "급식",
                     "어린이집·유치원 식단은 공개된 급식 API가 없어요. 받은 식단표를 붙여넣어 주시면 알레르기 재료를 확인할게요.",
                     "안내")
             continue
@@ -194,8 +198,11 @@ def check_school_meal(as_of: str | None = None, family_id: int | None = None,
                     school=school)
             continue
         if meal is None:
-            rep.add("참고", m["name"], "급식", f"{school}: 학교가 아직 이날 식단을 올리지 않았어요.", "NEIS 급식식단정보",
-                    school=school)
+            allergic = bool(m.get("allergies"))
+            rep.add("할 일" if allergic else "참고", m["name"], "급식",
+                    f"{school}: 학교가 아직 이날 식단을 올리지 않았어요."
+                    + (" 알레르기 확인을 하지 못했으니 학교 식단표를 직접 확인해 주세요." if allergic else ""),
+                    "NEIS 급식식단정보", school=school)
             continue
         dishes = allergy.parse_neis_dishes(meal.get("DDISH_NM", ""))
         rep.add("참고", m["name"], "급식", f"{school} 오늘 급식: " + ", ".join(d["name"] for d in dishes),
@@ -268,7 +275,7 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
     client = _client(as_of)
     rep = Report(fam, client)
     reg = fam.get("region") or {}
-    date, hour = client.as_of, _morning_hour(as_of)
+    date, hour = client.as_of, _morning_hour(client)
     if not (reg.get("station") or reg.get("lat")):
         raise ValueError("사는 지역(시·도와 시·군·구)을 알려 주세요. 예) 부산광역시 해운대구")
 
@@ -331,7 +338,8 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
             for w in aw.parse_warnings(text, reg.get("warn_area") or ""):
                 who = [m["name"] for m in fam["members"]
                        if m.get("age") is not None and (m["age"] >= 65 or m["age"] <= 12)]
-                rep.add("위험", "가족", "기상특보", f"{w['name']} 발효 중. {w['advice']}", "기상청 기상특보",
+                level = "참고" if w["kind"] in aw.MILD_WARNINGS else "위험"
+                rep.add(level, "가족", "기상특보", f"{w['name']} 발효 중. {w['advice']}", "기상청 기상특보",
                         affects=who)
         except DataUnavailable as e:
             rep.fail(e, "기상특보")
@@ -341,20 +349,43 @@ def check_air_weather(as_of: str | None = None, family_id: int | None = None,
 # ---------------------------------------------------------------------------
 # 3. 일반약 병용 확인 도구
 # ---------------------------------------------------------------------------
-def _permit(client: DataClient, name: str) -> dict | None:
-    """이름 표기가 조금 달라도 찾는다(밀리그램/밀리그람, 용량 띄어쓰기 등). 첫 검색에서 찾으면 더 부르지 않는다."""
+def _permit_rows(client: DataClient, name: str) -> tuple[dict | None, list[dict], str]:
+    """이름 표기가 조금 달라도 찾는다(밀리그램/밀리그람, 용량 띄어쓰기 등). 첫 검색에서 찾으면 더 부르지 않는다.
+
+    (고른 제품, 그 검색어로 받은 제품 목록, 검색어)를 돌려준다. 목록은 같은 상표의 다른 제품을 알리는 데 쓴다.
+    """
     err = None
     for q in medicine.search_variants(name):
         try:
-            hit = medicine.best_match(datagokr.drug_permit(client, q), q, "ITEM_NAME")
+            rows = datagokr.drug_permit(client, q)
+            hit = medicine.best_match(rows, q, "ITEM_NAME")
         except DataUnavailable as e:  # 한 검색어에서 서버 오류가 나도 다른 쓰는 법으로 계속 찾아본다
             err = err or e
             continue
         if hit:
-            return hit
+            return hit, rows, q
     if err:
         raise err
-    return None
+    return None, [], name
+
+
+def _permit(client: DataClient, name: str) -> dict | None:
+    return _permit_rows(client, name)[0]
+
+
+def _same_brand_others(rows: list[dict], query: str, chosen: dict) -> list[str]:
+    """같은 이름으로 시작하는 다른 허가 제품 가운데 성분이 다른 것(상표만 말했을 때 다른 제품일 수 있음)."""
+    key = medicine.normalize_drug_name(query)
+    mine = {medicine.base_name(i) for i in medicine.ingredients_of([chosen])}
+    out = set()
+    for r in rows:
+        name = r.get("ITEM_NAME") or ""
+        if not medicine.normalize_drug_name(name).startswith(key):
+            continue
+        ings = {medicine.base_name(i) for i in medicine.ingredients_of([r])}
+        if ings and ings != mine:
+            out.add(medicine.product_key(name))
+    return sorted(out)
 
 
 def _easy(client: DataClient, name: str, permit: dict | None) -> dict | None:
@@ -420,7 +451,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     client = _client(as_of)
     rep = Report(fam, client)
     people = [m for m in families.find_member(fam, member_name) if m.get("medicines") or member_name]
-    if otc_name and not member_name and len(people) > 1:
+    if otc_name and len(people) > 1:
         # 여러 사람의 약을 한데 섞어 비교하면 누구 약과 겹치는지 틀리게 말하게 된다
         raise ValueError(f"누가 드실 약인가요? 약을 드시는 가족: {families.labels(people)}")
 
@@ -468,7 +499,7 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     who_name = who["name"] if who else "가족"
     who_age = who.get("age") if who else None
     try:
-        permit = _permit(client, otc_name)
+        permit, permit_rows, permit_q = _permit_rows(client, otc_name)
         easy = _easy(client, otc_name, permit)
     except DataUnavailable as e:
         rep.fail(e, "의약품")
@@ -489,6 +520,21 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     otc_ing = medicine.ingredients_of([permit]) if permit else []
     findings: list[str] = []
 
+    # 어떤 허가 제품으로 확인했는지 밝힌다. 같은 상표에 성분이 다른 제품이 있으면 전체 이름으로 다시 묻게 한다.
+    if permit and permit.get("ITEM_NAME") and not asked_as:
+        found = medicine.product_key(permit["ITEM_NAME"])
+        if medicine.normalize_drug_name(found) != medicine.normalize_drug_name(otc_name):
+            others = _same_brand_others(permit_rows, permit_q, permit)
+            if others:
+                rep.add("할 일", who_name, "약 이름",
+                        f"‘{otc_name}’ 이름의 제품이 여러 개이고 성분이 달라요. 이번에는 ‘{found}’ 기준으로 확인했어요. "
+                        f"다른 제품({', '.join(others[:3])} 등)이면 상자에 적힌 전체 이름으로 다시 물어봐 주세요.",
+                        "식약처 의약품 제품 허가정보")
+            else:
+                rep.add("참고", who_name, "약 이름",
+                        f"‘{otc_name}’{josa(otc_name, '은/는')} 허가 제품 ‘{found}’ 기준으로 확인했어요.",
+                        "식약처 의약품 제품 허가정보")
+
     # (1) 같은 주성분 중복
     for rx, info in rx_info.items():
         common = medicine.overlapping(otc_ing, info["ingredients"])
@@ -499,14 +545,17 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
             findings.append(msg)
 
     # (2) DUR 병용금기 / 노인주의 / 연령금기 / 효능군 중복
+    dur_failed = mix_cut = False
     try:
         rx_ings = {medicine.base_name(i) for info in rx_info.values() for i in info["ingredients"]}
-        for r in datagokr.dur(client, "병용금기", otc_key):
+        mix_rows = datagokr.dur(client, "병용금기", otc_key)
+        mix_cut = len(mix_rows) >= 100  # 식약처는 한 번에 100건까지: 넘으면 일부만 본 것
+        for r in mix_rows:
             mix_item = (r.get("MIXTURE_ITEM_NAME") or "").replace(" ", "")
             # 허가정보 성분은 영어, DUR 는 한글·영어 둘 다 준다(2026-12-01 확인)
             mix_ings = {medicine.base_name(r.get(f) or "") for f in ("MIXTURE_INGR_KOR_NAME", "MIXTURE_INGR_ENG_NAME")} - {""}
             rx_hit = next((rx for rx, info in rx_info.items()
-                           if any(n and (n in mix_item or mix_item in n)
+                           if mix_item and any(n and (n in mix_item or mix_item in n)
                                   for n in {info["key"].replace(" ", ""), info["asked"].replace(" ", "")})), None)
             if rx_hit or (mix_ings & rx_ings):
                 msg = f"병용금기: {r.get('INGR_KOR_NAME', '')} + {r.get('MIXTURE_INGR_KOR_NAME', '')}. {medicine.short(r.get('PROHBT_CONTENT', ''))}"
@@ -519,20 +568,37 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         if who_age is not None and who_age < 19:
             age_checks.append(("특정연령대금기", "위험", "DUR 특정연령대 금기 성분"))
         for kind, level, label in age_checks:
-            flagged: dict[str, str] = {}  # 성분(기본형) → 주의 내용
+            flagged: dict[str, tuple[str, str]] = {}  # 성분(기본형) → (분류, 주의 내용)
+
+            def judge(row: dict, this_product: bool, kind=kind, level=level) -> tuple[str, str] | None:
+                content = medicine.short(row.get("PROHBT_CONTENT") or "")
+                if kind != "특정연령대금기":
+                    return level, content
+                # 연령 금기는 그 행의 나이 기준과 드실 분의 나이를 대조한다(17세에게 '12세 미만' 금기를 띄우지 않음)
+                rule = medicine.age_rule_text(row)
+                hit = medicine.age_rule_applies(rule, who_age)
+                if hit is False:
+                    return None
+                if hit and this_product:  # 이 제품이 이 나이에 금기
+                    return "위험", content
+                # 나이 기준을 못 읽었거나, 같은 성분의 다른 제품(제형) 기준이면 단정하지 않는다
+                return "할 일", (content + " 제품·제형에 따라 다를 수 있어 약사님께 나이를 말하고 확인해 주세요.").strip()
+
             for r in datagokr.dur(client, kind, otc_key)[:3]:
-                flagged.setdefault(medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or ""),
-                                   medicine.short(r.get("PROHBT_CONTENT") or ""))
+                got = judge(r, True)
+                if got:
+                    flagged.setdefault(medicine.base_name(r.get("INGR_NAME") or r.get("INGR_KOR_NAME") or ""), got)
             for ing in otc_ing:
-                hits = _dur_by_ingredient(client, kind, ing)
-                if hits:
-                    flagged.setdefault(medicine.base_name(medicine.display_name(ing)),
-                                       medicine.short(hits[0].get("PROHBT_CONTENT") or ""))
-            for ing, content in sorted(flagged.items()):
+                for r in _dur_by_ingredient(client, kind, ing):
+                    got = judge(r, False)
+                    if got:
+                        flagged.setdefault(medicine.base_name(medicine.display_name(ing)), got)
+                        break
+            for ing, (lv, content) in sorted(flagged.items()):
                 if not ing:
                     continue
                 msg = f"‘{otc_name}’에 든 {medicine.topic_particle(ing)} {label}이에요." + (f" {content}" if content else "")
-                rep.add(level, who_name, kind, msg, f"식약처 DUR {kind}")
+                rep.add(lv, who_name, kind, msg, f"식약처 DUR {kind}")
                 findings.append(msg)
 
         # 효능군 중복: 제품 기준 + 성분 기준(같은 성분은 위 (1)에서 이미 알렸으므로 다른 성분끼리만)
@@ -559,11 +625,28 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
                 findings.append(msg)
     except DataUnavailable as e:
         rep.fail(e, "DUR")
+        dur_failed = True
 
-    if not findings:
+    gaps: list[str] = []
+    if dur_failed:
+        gaps.append("DUR(병용금기·주의 성분) 정보를 가져오지 못했어요")
+    if not otc_ing:
+        gaps.append("이 약의 성분 정보를 찾지 못해 성분 중복은 확인하지 못했어요")
+    if sum(len(m.get("medicines", [])) for m in people) > len(rx_info):
+        gaps.append("복용 약 가운데 확인하지 못한 약이 있어요")
+    if mix_cut and rx_info:
+        gaps.append("병용금기 목록이 길어 앞쪽 100건만 확인했어요")
+    if who_age is None and rx_info:
+        gaps.append("나이를 몰라 어르신·어린이 주의 성분은 확인하지 않았어요")
+    if gaps:  # 확인이 빠졌으면 '없었어요'라고 하지 않는다
+        rep.add("할 일", who_name, "병용 확인",
+                "확인이 끝나지 않았어요: " + " / ".join(gaps) + ". 살 때 약사님께 메모를 보여 주고 확인해 주세요.",
+                "식약처 DUR·허가정보")
+    elif not findings:
         if rx_info:
             text = (f"확인한 범위(성분 중복, DUR 병용금기·노인주의·연령금기·효능군 중복)에서 "
-                    f"‘{otc_name}’{josa(otc_name, '과/와')} 겹치는 주의 항목은 없었어요.")
+                    f"‘{otc_name}’{josa(otc_name, '과/와')} 겹치는 주의 항목은 없었어요. "
+                    "목록에 없는 조합도 있으니 살 때 약사님께 메모를 보여 주세요.")
         else:  # 비교할 복용 약이 없으면 '겹치지 않음'이라고 단정하지 않는다
             text = "등록된 복용 약이 없어 함께 먹는 약과의 비교는 하지 않았어요."
             if who_age is None:
@@ -588,7 +671,9 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         (f"약사님께: {subj} 복용 중인 처방약은 {', '.join(rx_info)}입니다. {ask}" if rx_info
          else f"약사님께: {subj} ‘{otc_name}’{josa(otc_name, '을/를')} 먹으려고 하는데 괜찮은지 확인 부탁드립니다. "
               "등록된 복용 약은 없습니다. ")
-        + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings else "공공데이터에서 찾은 주의 항목은 없었습니다.")
+        + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings
+           else "" if gaps else "공공데이터에서 찾은 주의 항목은 없었습니다.")
+        + (f"{' ' if findings else ''}공공데이터 확인이 끝나지 않았습니다({' / '.join(gaps)})." if gaps else "")
     )
     rep.extra["notice"] = "의료 판단이 아닌 주의 정보예요. 최종 결정은 약사·의사와 상의해 주세요."
     return rep.done()
