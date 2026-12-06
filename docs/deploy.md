@@ -23,6 +23,13 @@
    - `NEIS_API_KEY` = NEIS 인증키
    - `DATA_GO_KR_API_KEY` = 공공데이터포털 Decoding 키
    - `OURHOME_SNAPSHOT_MODE` = `auto` (기준일 저장본이 있으면 그것으로 답함)
+   - 아침 알림(빌더 에이전트 배포 뒤에 넣음)
+     - `OURHOME_AGENT_URL` = 배포된 에이전트 호출 주소(`…/agent/v1/run`)
+     - `OURHOME_AGENT_KEY` = 그 호출용 x-api-key
+     - `OURHOME_BRIEF_TOKEN` = `/briefing/run`(지금 바로 만들기)용 비밀 값. 아무 긴 글자
+     - `OURHOME_BRIEF_DAILY_RESET` = `1` (심사 기간: 누가 알림을 바꿔도 날이 바뀌면 07:00·테스트 가족 3으로 되돌림)
+     - 요청 본문 모양이 다르면 `OURHOME_AGENT_BODY` 로 바꿈(`{question}` 자리에 질문)
+   - 알림 화면: `https://주소/briefing` (휴대폰용), `https://주소/briefing.json`
 4. 배포 후 브라우저로 `https://주소/health` 열기
    - `neis_key_set`, `data_go_kr_key_set` 가 `true` 인지
    - `today_kst` 가 한국 날짜인지

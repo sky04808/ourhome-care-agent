@@ -76,20 +76,33 @@ def today_kst() -> str:
     return dt.datetime.now(KST).date().isoformat()
 
 
+RELATIVE_DAYS = {"오늘": 0, "today": 0, "내일": 1, "tomorrow": 1, "모레": 2, "내일모레": 2, "어제": -1, "yesterday": -1}
+
+
 def parse_date(value: str | None) -> str:
-    """'2026-12-08', '20261208', '2026.12.08' 등을 'YYYY-MM-DD' 로 맞춘다. 비어 있으면 오늘."""
-    if not value:
+    """'2026-12-08', '20261208', '2026.12.08', '2026-12-08T07:00:00', '12월 8일', '내일' → 'YYYY-MM-DD'(한국 날짜).
+
+    비어 있으면 오늘. '내일'처럼 말한 날짜는 서버가 한국 시간으로 계산한다(모델이 UTC 날짜로 하루 어긋나지 않게).
+    """
+    if not value or not str(value).strip():
         return today_kst()
+    v = str(value).strip()
+    today = dt.date.fromisoformat(today_kst())
+    rel = re.sub(r"\s+", "", v).lower()
+    if rel in RELATIVE_DAYS:
+        return (today + dt.timedelta(days=RELATIVE_DAYS[rel])).isoformat()
     hint = f"날짜를 알 수 없어요: {value}. 2026-12-08 처럼 연-월-일로 알려 주세요."
-    # '2026-12-8', '2026. 1. 5.'처럼 월·일이 한 자리여도 받는다
-    parts = re.findall(r"\d+", value)
-    if len(parts) == 3 and len(parts[0]) == 4 and all(1 <= len(p) <= 2 for p in parts[1:]):
-        y, mo, da = (int(p) for p in parts)
+    # '2026-12-8', '2026. 1. 5.'처럼 월·일이 한 자리여도 받고, 뒤에 시각이 붙어도 날짜만 쓴다
+    parts = re.findall(r"\d+", v)
+    if len(parts) >= 3 and len(parts[0]) == 4 and all(1 <= len(p) <= 2 for p in parts[1:3]):
+        y, mo, da = (int(p) for p in parts[:3])
+    elif len(parts) == 2 and all(1 <= len(p) <= 2 for p in parts) and re.search(r"월|/|\.|-", v):
+        y, mo, da = today.year, int(parts[0]), int(parts[1])  # '12월 8일': 올해
     else:
         digits = "".join(parts)
-        if len(digits) != 8:
+        if len(digits) not in (8, 12, 14) or len(parts) > 2:
             raise ValueError(hint)
-        y, mo, da = int(digits[:4]), int(digits[4:6]), int(digits[6:])
+        y, mo, da = int(digits[:4]), int(digits[4:6]), int(digits[6:8])
     try:
         d = dt.date(y, mo, da)
     except ValueError as e:  # 13월, 45일 같은 없는 날짜

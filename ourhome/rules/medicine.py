@@ -345,6 +345,41 @@ def best_match(rows: list[dict], name: str, field: str = "ITEM_NAME") -> dict | 
     return ranked[0]
 
 
+_AGE_RULE = re.compile(r"(\d+)(세|개월)(미만|이하|이상|초과)")
+AGE_TEXT_FIELDS = ("AGE_BASE", "PROHBT_CONTENT", "REMARK")
+
+
+def age_rule_text(row: dict) -> str:
+    """DUR 특정연령대금기 행에서 나이 기준 글('12세 미만')을 찾는다. 항목 이름이 달라도 찾도록 내용 글까지 본다."""
+    for f in AGE_TEXT_FIELDS:
+        v = re.sub(r"\s+", "", str(row.get(f) or ""))
+        if _AGE_RULE.search(v):
+            return " ".join(m.group(0) for m in _AGE_RULE.finditer(v))
+    return ""
+
+
+def age_rule_applies(rule: str, age: int | None) -> bool | None:
+    """나이 기준('12세 미만', '6개월 이상 12세 미만')에 만 나이 age 가 드는지.
+
+    True: 확실히 든다 / False: 확실히 들지 않는다 / None: 기준을 못 읽었거나 만 나이만으로는 알 수 없다(단정하지 않음).
+    """
+    conds = _AGE_RULE.findall(re.sub(r"\s+", "", rule or ""))
+    if not conds or age is None:
+        return None
+    lo, hi = age * 12, age * 12 + 11  # 만 나이 → 개월 범위
+    result: bool | None = True
+    for n, unit, cmp_ in conds:
+        lim = int(n) * (12 if unit == "세" else 1)
+        test = {"미만": lambda x: x < lim, "이하": lambda x: x <= lim if unit == "개월" else x < lim + 12,
+                "이상": lambda x: x >= lim, "초과": lambda x: x > lim if unit == "개월" else x >= lim + 12}[cmp_]
+        a, b = test(lo), test(hi)
+        if not a and not b:
+            return False
+        if a != b:
+            result = None
+    return result
+
+
 def overlapping(a: list[str], b: list[str]) -> list[str]:
     bb = {base_name(x) for x in b}
     return sorted({x for x in a if base_name(x) in bb})

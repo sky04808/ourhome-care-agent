@@ -20,6 +20,8 @@ from ourhome.client import DataClient
 BASE = config.JUDGING_BASE_DATE
 EXTRA_DATES = ["2026-12-25", "2027-03-02"]
 NATION_EXAMPLE = "부산광역시 해운대구"  # 시나리오 6(성탄절, 식단 미등록)
+# 심사위원이 물어볼 만한 일반약: 기준일 저장본에 넣어 두면 식약처가 느린 날에도 바로 답한다
+COMMON_OTC = ["타이레놀", "게보린", "부루펜", "판피린", "베아제", "지르텍"]
 
 
 def calls(base: str = BASE) -> list[tuple[str, callable, dict]]:
@@ -38,6 +40,8 @@ def calls(base: str = BASE) -> list[tuple[str, callable, dict]]:
          {"as_of": base, "family_id": 3, "member_name": "할머니",
           "members": _with_unknown_drug()}),
     ]
+    out += [(f"자주 묻는 약 {n}", tools.check_medicine,
+             {"as_of": base, "family_id": 3, "member_name": "할머니", "otc_name": n}) for n in COMMON_OTC]
     # 전국 예시: 저장본에 서울 밖 지역도 하나 남겨, 심사 때 '다른 지역' 질문에도 기준일 데이터로 답한다
     out += region_calls(base, NATION_EXAMPLE, None)
     for d in EXTRA_DATES:
@@ -81,6 +85,10 @@ def run(mode: str, base: str = BASE, strict: bool = False) -> int:
     tools.CLIENT_FACTORY = lambda d: DataClient(d, mode=mode, live_fallback=not strict)
     problems = 0
     for name, fn, kwargs in calls(base):
+        if mode == "record" and kwargs.get("as_of") != base:
+            # 급식·공휴일은 날짜와 상관없이 실시간으로 받는 자료라 저장하지 않는다.
+            # 그날 폴더를 만들면 실제 그날(12/25 등)의 '오늘' 미세먼지·날씨가 저장본에 막힌다.
+            continue
         res = fn(**kwargs)
         flag = "OK " if not res["errors"] else "ERR"
         problems += bool(res["errors"])

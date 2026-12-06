@@ -221,11 +221,19 @@ def _match_sgg(rows: list[dict], want: str) -> list[dict]:
     return []
 
 
+SEOUL_ZONES = {"동남권": "강남구 서초구 송파구 강동구",
+               "서남권": "양천구 강서구 구로구 금천구 영등포구 동작구 관악구",
+               "동북권": "성동구 광진구 동대문구 중랑구 성북구 강북구 도봉구 노원구",
+               "서북권": "종로구 중구 용산구 서대문구 마포구 은평구"}
+
+
 def warn_spec(row: dict) -> dict:
     ctpv, sgg = row["ctpv"], row["sgg"]
     headers = list(WARN_HEADERS.get(ctpv, []))
     if ctpv in METROS:
         zones = [CTPV_ALIASES[ctpv][0]]
+        if ctpv == "서울특별시":  # 기상청은 서울 특보를 권역으로 나눠 낼 때가 있다('서울(동남권)', '서울동남권')
+            zones = [z for zone, gus in SEOUL_ZONES.items() if sgg in gus.split() for z in (zone, "서울" + zone)] or zones
         if ctpv == "인천광역시" and sgg in ("강화군", "옹진군"):
             zones += [_short(sgg)] + (["서해5도", "백령도", "연평도"] if sgg == "옹진군" else [])
         if ctpv == "대구광역시" and sgg in ("달성군", "군위군"):

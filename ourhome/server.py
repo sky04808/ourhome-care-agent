@@ -1,4 +1,4 @@
-"""우리집 돌봄 MCP 서버. 도구 4개를 Streamable HTTP(/mcp)로 내보낸다.
+"""우리집 돌봄 MCP 서버. 도구 5개(조회 4개 + 아침 알림 설정)를 Streamable HTTP(/mcp)로 내보낸다.
 
 실행: python -m ourhome.server            (기본 0.0.0.0:8000/mcp)
      python -m ourhome.server --stdio    (로컬 테스트용)
@@ -108,7 +108,7 @@ server = MCPServer(name="ourhome-care", title="우리집 돌봄 MCP", instructio
 MEMBERS_DOC = (
     "members: 구성원 목록(선택). 각 항목 예: {name:'아들', age:9, school:{name:'해운대초등학교'}, "
     "allergies:['땅콩'], conditions:['천식'], medicines:[{name:'울트라셋이알서방정', times:['아침','저녁']}], "
-    "household:['장애인']}. 대화 중 프로필을 고쳤다면 고친 전체 목록을 넘긴다(테스트 가족 원본은 바뀌지 않음)."
+    "household:['장애인']}. 테스트 가족을 고칠 때는 family_id 와 함께 고친 사람만 넘긴다(말하지 않은 학교·약·다른 가족은 원본에서 채움, 원본은 바뀌지 않음)."
 )
 
 
@@ -122,7 +122,7 @@ def _with_input_doc(fn):
     return fn
 
 
-# 빌더 도구 목록의 "요청 권한/외부 반영"에 보이는 표시: 네 도구 모두 공공 API를 읽기만 하고 아무것도 바꾸지 않는다.
+# 빌더 도구 목록의 "요청 권한/외부 반영"에 보이는 표시: 조회 도구 네 개는 공공 API를 읽기만 하고 아무것도 바꾸지 않는다(set_morning_briefing 만 알림 설정을 저장).
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=True)
 
@@ -134,7 +134,7 @@ def check_school_meal(as_of: str | None = None, family_id: int | str | None = No
                       pasted_menu: str | None = None, region: Region = None) -> dict:
     """학교 급식(NEIS) 알레르기 번호를 아이 알레르기와 대조하고 학사일정·공휴일을 확인한다.
     유치원·어린이집은 pasted_menu(보호자가 붙여넣은 식단 글)를 재료 사전과 대조한다.
-    as_of: 기준일 'YYYY-MM-DD'(없으면 오늘). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때.
+    as_of: 기준일 'YYYY-MM-DD' 또는 '내일'·'모레'·'어제'(없으면 오늘, 한국 날짜). family_id: 테스트 가족 1~4. member_name: 한 사람만 볼 때.
     학교는 이름만 넘기면 전국 NEIS 학교 목록에서 찾는다. 같은 이름이 여러 곳이면 region 으로 좁힌다."""
     return _run(tools.check_school_meal, as_of, family_id, members, member_name, pasted_menu, region)
 
@@ -180,7 +180,8 @@ def set_morning_briefing(time: str | None = None, question: str | None = None,
                          enabled: bool | None = None) -> dict:
     """매일 아침 브리핑 알림의 시각과 질문을 저장한다. 그 시각이 되면 서버가 배포된 에이전트에게
     question 을 보내 받은 답을 알림 화면(/briefing)에 띄운다.
-    time: '7시', '6시 반', '06:30'. question: 가족이 담긴 브리핑 질문(예: '테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?').
+    time: '7시', '6시 반', '06:30'. question: 테스트 가족 번호가 담긴 브리핑 질문(예: '테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?').
+    알림 화면은 공개 화면이라 지금은 테스트 가족 1~4 질문만 저장한다(다른 질문은 오류로 알려 준다).
     enabled: false 면 알림을 끈다. 아무 값 없이 부르면 지금 설정만 돌려준다."""
     try:
         return briefing.set_schedule(time, question, enabled)
@@ -210,7 +211,7 @@ async def briefing_run(request):
     from starlette.responses import JSONResponse
     token = os.environ.get("OURHOME_BRIEF_TOKEN", "")
     given = request.headers.get("x-brief-token", "")
-    if not token or not hmac.compare_digest(token, given):
+    if not token or not hmac.compare_digest(token.encode("utf-8"), given.encode("utf-8")):
         return JSONResponse({"ok": False, "error": "권한이 없어요"}, status_code=403)
     entry = await anyio.to_thread.run_sync(briefing.run_now)
     return JSONResponse({k: v for k, v in entry.items() if k != "text"} | {"page": "/briefing"})
@@ -239,7 +240,8 @@ def port() -> int:
 # (12/8 처럼 as_of 를 넘기는 질문은 기준일 저장본으로 답하므로 이것과 상관없다) OURHOME_WARMUP=0 이면 끔.
 WARMUP_CALLS = [(tools.check_school_meal, {}), (tools.check_air_weather, {}), (tools.check_medicine, {}),
                 (tools.find_family_support, {})]
-WARMUP_EXTRA = [(tools.check_medicine, {"family_id": 3, "otc_name": "판콜에이", "member_name": "할머니"})]
+WARMUP_EXTRA = [(tools.check_medicine, {"family_id": 3, "otc_name": n, "member_name": "할머니"})
+                for n in ("판콜에이", "타이레놀", "게보린", "부루펜", "판피린", "베아제", "지르텍")]
 
 
 def warm_up_once() -> int:

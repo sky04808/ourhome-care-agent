@@ -46,18 +46,55 @@ def normalize(name: str) -> str | None:
     return ALIASES.get(_clean(name))
 
 
+_SEP = re.compile(r"[,·/&+;]|\s+(?:및|그리고)\s+")
+_PAREN = re.compile(r"\([^()]*\)")
+_PARTICLES = ("이랑", "하고", "과", "와", "랑")
+_FILLER = {"심한", "약한", "가벼운", "경미한", "중증", "조금", "약간", "있음", "있어요", "있어", "흰자", "노른자",
+           "성분", "함유", "식품", "음식", "등", "전부", "모두", "그리고", "및", "류"}
+# 낱말 안에서 찾을 이름(두 글자 이상만: '밀'·'알'·'게'·'굴'은 다른 낱말 속에 흔히 들어 있다). 긴 이름부터('메밀'을 '밀'보다 먼저)
+_LONG = sorted([k for k in [*ALIASES, *GROUPS] if len(k) >= 2], key=len, reverse=True)
+
+
+def _exact(c: str) -> list[str]:
+    if c in GROUPS:
+        return list(GROUPS[c])
+    return [ALIASES[c]] if c in ALIASES else []
+
+
+def _names_in(token: str) -> list[str]:
+    """낱말 하나에서 표준 이름을 찾는다: 그대로 → 괄호·'류' 뗀 것 → 조사 뗀 것 → 안에 든 두 글자 이상 이름."""
+    c = _clean(token)
+    bare = _clean(_PAREN.sub("", token))
+    tries = [c, bare, re.sub(r"류$", "", bare)]
+    tries += [bare[: -len(p)] for p in _PARTICLES if bare.endswith(p) and len(bare) > len(p)]
+    for t in tries:
+        if _exact(t):
+            return _exact(t)
+    found: list[str] = []
+    rest = bare
+    for k in _LONG:
+        if k in rest:
+            found += [n for n in _exact(k) if n not in found]
+            rest = rest.replace(k, " ")
+    return found
+
+
 def split_known(allergies: list[str]) -> tuple[list[str], list[str]]:
     """(표시 대상 19종으로 확인할 수 있는 표준 이름, 확인할 수 없는 말).
+
+    '땅콩, 우유'·'심한 땅콩 알레르기'·'계란 흰자'·'땅콩과 호두'·'밀(글루텐)'처럼 말해도 알아듣는다.
     '키위'처럼 표시 대상이 아닌 알레르기를 조용히 버리면 '해당 메뉴 없음'으로 잘못 안심시키게 된다."""
     known: list[str] = []
     unknown: list[str] = []
     for a in allergies:
-        c = _clean(a)
-        names = GROUPS.get(c) or ([ALIASES[c]] if c in ALIASES else [])
-        if names:
-            known += [n for n in names if n not in known]
-        elif c:
-            unknown.append(a.strip())
+        for part in _SEP.split(str(a or "")):
+            for token in part.split():
+                names = _names_in(token)
+                known += [n for n in names if n not in known]
+                c = _clean(_PAREN.sub("", token))
+                if not names and c and c not in _FILLER:
+                    if token.strip() not in unknown:
+                        unknown.append(token.strip())
     return known, unknown
 
 
