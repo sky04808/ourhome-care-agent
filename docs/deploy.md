@@ -27,6 +27,7 @@
      - `OURHOME_AGENT_URL` = 배포된 에이전트 호출 주소(`…/agent/v1/run`)
      - `OURHOME_AGENT_KEY` = 그 호출용 x-api-key
      - `OURHOME_BRIEF_TOKEN` = `/briefing/run`(지금 바로 만들기)용 비밀 값. 아무 긴 글자
+     - `OURHOME_PUBLIC_URL` = 이 서버 주소(`https://…cloudtype.app`, 끝에 `/mcp` 없이). 알림 설정 답에 알림 화면 주소를 보여 줌
      - `OURHOME_BRIEF_DAILY_RESET` = `1` (심사 기간: 누가 알림을 바꿔도 날이 바뀌면 07:00·테스트 가족 3으로 되돌림)
      - 요청 본문 모양이 다르면 `OURHOME_AGENT_BODY` 로 바꿈(`{question}` 자리에 질문)
    - 알림 화면: `https://주소/briefing` (휴대폰용), `https://주소/briefing.json`

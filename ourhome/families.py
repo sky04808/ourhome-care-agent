@@ -230,8 +230,14 @@ def labels(members: list[dict]) -> str:
 
 def find_member(fam: dict, name: str | None) -> list[dict]:
     name = str(name or "").strip()
-    if not name:
+    if not name or name in ("가족", "가족 모두", "가족모두", "모두", "전원", "온 가족"):
         return fam["members"]
+    if "·" in name or "," in name:  # '아들·딸'처럼 여럿을 묶어 부른 경우(도구 결과의 who 를 그대로 다시 넘김)
+        out: list[dict] = []
+        for part in re.split(r"[·,]", name):
+            if part.strip():
+                out += [m for m in find_member(fam, part) if m not in out]
+        return out
     hit = [m for m in fam["members"] if m.get("name") == name]
     if not hit:  # 같은 호칭이 둘일 때 안내한 '아들(9세)', 또는 '9살 아들'
         ages = re.findall(r"(\d+)\s*(?:세|살)", name)

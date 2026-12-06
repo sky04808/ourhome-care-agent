@@ -537,7 +537,7 @@ class ScenarioTests(Base):
         grandma = next(m for m in members if m["name"] == "할머니")
         grandma["medicines"].append({"name": "없는약정", "times": ["아침"]})
         r = tools.check_medicine(member_name="할머니", family_id=3, members=members)
-        self.assertTrue(any("‘없는약정’은 찾을 수 없는 약" in t for t in self.texts(r)))
+        self.assertTrue(any("‘없는약정’은 허가 제품 이름으로 찾지 못했어요" in t for t in self.texts(r, level="할 일")))
         # 가족 데이터의 '밀리그램' 표기와 허가정보의 '밀리그람' 표기가 달라도 찾아야 한다
         self.assertFalse(any("노바스크" in t and "찾을 수 없는" in t for t in self.texts(r)))
         self.assertFalse(any("아스피린" in t and "찾을 수 없는" in t for t in self.texts(r)))
@@ -973,9 +973,9 @@ class VacationDayTests(Base):
         m = [{"name": "아들", "age": 9, "school": SCHOOL}]
         r = tools.check_school_meal(as_of="2026-12-29", members=m)
         self.assertFalse(any("급식이 없어요" in t for t in self.texts(r, "급식")))
-        self.assertIn("테스트초등학교: 오늘 학교 일정은 방학식", self.texts(r, "학사일정"))
+        self.assertIn("테스트초등학교: 12월 29일 학교 일정은 방학식", self.texts(r, "학사일정"))
         r = tools.check_school_meal(as_of="2026-12-30", members=m)
-        self.assertIn("테스트초등학교: 오늘은 겨울방학이라 급식이 없어요.", self.texts(r, "급식"))
+        self.assertIn("테스트초등학교: 12월 30일은 겨울방학이라 급식이 없어요.", self.texts(r, "급식"))
 
 
 class SchoolAuditTests(unittest.TestCase):
@@ -1090,7 +1090,7 @@ class ToolCheckFindingsTests(Base):
             del medicine.EN_BRANDS["pancold"]
         texts = [i["text"] for i in out["items"]]
         self.assertTrue(any("영어 이름 ‘pancold’ → 국내 제품 ‘판콜에이" in t for t in texts))
-        self.assertFalse(any("찾을 수 없는 약" in t for t in texts))
+        self.assertFalse(any("찾을 수 없는 약" in t or "찾지 못했어요" in t for t in texts))
 
 
 class DrugNameIndexTests(unittest.TestCase):
@@ -1239,7 +1239,7 @@ class MedicineEnglishDurTests(Base):
                     self.assertFalse([q for _, q in self.dur_queries if medicine_has_latin(q)])
                     self.assertTrue(any(t.startswith("병용금기|") for t in texts), texts)
                     self.assertTrue(any(t.startswith("효능군 중복|") and "테스트효능군" in t for t in texts), texts)
-                    self.assertFalse(any("찾을 수 없는 약" in t for t in texts), texts)
+                    self.assertFalse(any("찾을 수 없는 약" in t or "찾지 못했어요" in t for t in texts), texts)
                     memo = r["pharmacist_memo"]
                     self.assertIn("노바스크정5밀리그람", memo)
                     self.assertIn("판콜에이내복액", memo)
@@ -1253,7 +1253,7 @@ class MedicineEnglishDurTests(Base):
     def test_ambiguous_english_rx_is_asked_not_missing(self):
         _, texts = self._run("판콜에이내복액", "Ibuprofen")
         self.assertTrue(any("여러 개예요" in t for t in texts), texts)
-        self.assertFalse(any("찾을 수 없는 약" in t for t in texts), texts)
+        self.assertFalse(any("찾을 수 없는 약" in t or "찾지 못했어요" in t for t in texts), texts)
 
     def test_build_pairs(self):
         from scripts import build_dur_ingredients as b
@@ -1311,7 +1311,7 @@ class PercentDrugNameTests(Base):
                                                     cache_root=self.tmp / "c3")
         r = tools.check_medicine(otc_name="라미실덤겔1%(테르비나핀)", members=[{"name": "엄마", "age": 40}])
         self.assertFalse(any("%" in q for q in sent), sent)
-        self.assertFalse(any("찾을 수 없는 약" in it["text"] for it in r["items"]), r)
+        self.assertFalse(any("찾을 수 없는 약" in it["text"] or "찾지 못했어요" in it["text"] for it in r["items"]), r)
         self.assertTrue(any("라미실덤겔" in it["text"] for it in r["items"]), r)
 
 
@@ -1542,3 +1542,30 @@ class ReleaseReviewTests(Base):
         self.assertEqual(w[0]["kind"], "건조")
         self.assertIn("건조", aw.MILD_WARNINGS)
         self.assertNotIn("기상 정보를 확인해 주세요", w[0]["advice"])
+
+
+class FinalCheckTests(Base):
+    """2026-12-06 릴리즈 직전 최종 점검."""
+
+    def test_family_words_in_member_name(self):
+        fam = families.resolve(3)
+        self.assertEqual(len(families.find_member(fam, "가족")), len(fam["members"]))
+        self.assertEqual([m["name"] for m in families.find_member(fam, "아들·딸")], ["아들", "딸"])
+
+    def test_meal_text_names_the_day(self):
+        r = tools.check_school_meal("2026-12-09", 3, member_name="아들")
+        texts = self.texts(r)
+        self.assertFalse(any("오늘" in t for t in texts), texts)
+        r = tools.check_school_meal("2026-12-08", 3, member_name="아들")
+        self.assertTrue(any("오늘 급식" in t for t in self.texts(r, level="위험")))
+
+    def test_same_brand_needs_form_after_name(self):
+        rows = [{"ITEM_NAME": "판콜에이내복액", "ITEM_INGR_NAME": "Acetaminophen"},
+                {"ITEM_NAME": "판콜에이치건조시럽", "ITEM_INGR_NAME": "Ibuprofen"}]
+        self.assertEqual(tools._same_brand_others(rows, "판콜에이", rows[0]), [])
+
+    def test_unknown_prescription_is_todo(self):
+        m = [{"name": "할머니", "age": 70, "medicines": [{"name": "혈압약"}]}]
+        r = tools.check_medicine(members=m, as_of="2026-12-08")
+        self.assertFalse(self.texts(r, level="위험"))
+        self.assertTrue(self.texts(r, "복용 약 확인", level="할 일"))
