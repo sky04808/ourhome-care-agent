@@ -646,17 +646,21 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
         gaps.append("DUR(병용금기·주의 성분) 정보를 가져오지 못했어요")
     if not otc_ing:
         gaps.append("이 약의 성분 정보를 찾지 못해 성분 중복은 확인하지 못했어요")
-    if sum(len(m.get("medicines", [])) for m in people) > len(rx_info):
-        gaps.append("복용 약 가운데 확인하지 못한 약이 있어요")
+    all_meds = [med["name"] for m in people for med in m.get("medicines", []) if med.get("name")]
+    unverified = [n for n in dict.fromkeys(all_meds) if not any(k == n or k.startswith(f"{n}(") for k in rx_info)]
+    unverified_gap = "복용 약 가운데 확인하지 못한 약이 있어요"
+    if len(all_meds) > len(rx_info):
+        gaps.append(unverified_gap)
     if mix_cut and rx_info:
         gaps.append("병용금기 목록이 길어 앞쪽 100건만 확인했어요")
     if who_age is None and rx_info:
         gaps.append("나이를 몰라 어르신·어린이 주의 성분은 확인하지 않았어요")
-    if gaps:  # 확인이 빠졌으면 '없었어요'라고 하지 않는다
+    # 확인하지 못한 복용 약은 약마다 '복용 약 확인' 할 일로 이미 알렸으니, 그것만 빠졌으면 같은 말을 한 번 더 하지 않는다
+    if gaps and gaps != [unverified_gap]:  # 확인이 빠졌으면 '없었어요'라고 하지 않는다
         rep.add("할 일", who_name, "병용 확인",
                 "확인이 끝나지 않았어요: " + " / ".join(gaps) + ". 살 때 약사님께 메모를 보여 주고 확인해 주세요.",
                 "식약처 DUR·허가정보")
-    elif not findings:
+    elif not findings and not gaps:
         if rx_info:
             text = (f"확인한 범위(성분 중복, DUR 병용금기·노인주의·연령금기·효능군 중복)에서 "
                     f"‘{otc_name}’{josa(otc_name, '과/와')} 겹치는 주의 항목은 없었어요. "
@@ -682,7 +686,8 @@ def check_medicine(otc_name: str | None = None, member_name: str | None = None,
     subj = f"{who_name}{age_txt}{josa(who_name, '이/가')}"
     ask = f"‘{otc_name}’{josa(otc_name, '을/를')} 사려고 하는데 함께 먹어도 되는지 확인 부탁드립니다. "
     rep.extra["pharmacist_memo"] = (
-        (f"약사님께: {subj} 복용 중인 처방약은 {', '.join(rx_info)}입니다. {ask}" if rx_info
+        (f"약사님께: {subj} 복용 중인 처방약은 {', '.join(list(rx_info) + [f'{n}(제품 이름 확인 필요)' for n in unverified])}입니다. {ask}"
+         if rx_info or unverified
          else f"약사님께: {subj} ‘{otc_name}’{josa(otc_name, '을/를')} 먹으려고 하는데 괜찮은지 확인 부탁드립니다. "
               "등록된 복용 약은 없습니다. ")
         + (f"공공데이터 확인 결과: {' / '.join(findings)}" if findings

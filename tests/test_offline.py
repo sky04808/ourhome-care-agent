@@ -1569,3 +1569,14 @@ class FinalCheckTests(Base):
         r = tools.check_medicine(members=m, as_of="2026-12-08")
         self.assertFalse(self.texts(r, level="위험"))
         self.assertTrue(self.texts(r, "복용 약 확인", level="할 일"))
+
+    def test_unknown_prescription_in_memo_and_no_duplicate(self):
+        m = [{"name": "할머니", "age": 70, "medicines": [{"name": "혈압약"}]}]
+        r = tools.check_medicine(members=m, otc_name="판콜에이", member_name="할머니", as_of="2026-12-08")
+        memo = r["pharmacist_memo"]
+        self.assertIn("혈압약(제품 이름 확인 필요)", memo)
+        self.assertNotIn("등록된 복용 약은 없습니다", memo)
+        self.assertIn("확인이 끝나지 않았습니다", memo)
+        self.assertEqual(len(self.texts(r, "복용 약 확인", level="할 일")), 1)
+        self.assertFalse(any("확인이 끝나지 않았어요" in t for t in self.texts(r, "병용 확인")))
+        self.assertFalse(any("없었어요" in t for t in self.texts(r)))
