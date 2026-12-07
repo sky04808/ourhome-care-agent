@@ -16,7 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import briefing, config, regions, tools
+from . import briefing, config, regions, snapsync, tools
 
 log = logging.getLogger("ourhome")
 
@@ -287,6 +287,7 @@ def main() -> None:
     if args.stdio:
         server.run("stdio")
         return
+    snapsync.start()
     start_warm_up()
     briefing.start()
     server.run("streamable-http",

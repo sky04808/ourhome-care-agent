@@ -52,3 +52,15 @@
 ## 알아 둘 것
 - 공공데이터포털 개발계정은 하루 호출 수 제한이 있습니다. 서버는 같은 날 같은 요청을 다시 부르지 않도록 당일 캐시를 쓰고, 기준일 질문은 저장본으로 답해서 호출을 아낍니다.
 - 결과 발표 전까지 제출물은 고칠 수 없으니, 제출 뒤에는 서버 설정을 바꾸지 마세요.
+
+## Be My Agent 플랫폼 안에서 띄우기 (MCP Server 배포, Git 빌드)
+
+에이전트 릴리즈 검수에서 '외부 MCP 연결'은 반려되었다(12/7). 같은 저장소를 플랫폼 안에서 빌드한다.
+
+- 리소스 → MCP Server → MCP Server 생성 → 유형 **Git 소스 빌드**
+- Git URL: 이 저장소, 브랜치 `main`, Dockerfile 경로 `Dockerfile`, 컨테이너 포트 `8000`(비우면 8000)
+- 시크릿: `NEIS_API_KEY`, `DATA_GO_KR_API_KEY` (아침 알림을 쓰면 `OURHOME_AGENT_KEY`, `OURHOME_BRIEF_TOKEN`)
+- 환경 변수: `OURHOME_SNAPSHOT_SYNC_URL=https://codeload.github.com/sky04808/ourhome-care-agent/tar.gz/main`,
+  `OURHOME_BRIEF_DAILY_RESET=1`
+- 서버가 켜지면 `snapshots/2026-12-08/` 이 저장소에 생길 때까지 30분마다 확인해 한 번 받는다.
+  한 번 받으면 서버가 꺼질 때까지 바뀌지 않는다. 그래서 12/8 저장본을 커밋해도 서버 릴리즈를 다시 할 필요가 없다.
