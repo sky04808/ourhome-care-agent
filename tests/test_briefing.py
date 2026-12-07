@@ -131,3 +131,33 @@ class BriefingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ViewerTests(unittest.TestCase):
+    def test_page_reads_source_server(self):
+        from unittest import mock
+        from ourhome import briefing
+        remote = {"enabled": True, "time": "07:00", "question": "테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?",
+                  "next_run_kst": "2026-12-09 07:00",
+                  "history": [{"at": "2026-12-08 07:00", "question": "테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?",
+                               "ok": True, "text": "☀️ **테스트 가족 3 · 2026-12-08 우리 집 챙길 것**"}]}
+        with mock.patch.dict(os.environ, {"OURHOME_BRIEF_SOURCE_URL": "https://example.invalid/"}), \
+                mock.patch.object(briefing, "fetch_remote", return_value=remote):
+            html_text = briefing.page_html()
+            self.assertIn("<b>테스트 가족 3 · 2026-12-08 우리 집 챙길 것</b>", html_text)
+            self.assertIn("매일 07:00 알림", html_text)
+
+    def test_source_error_is_shown(self):
+        from unittest import mock
+        from ourhome import briefing
+        with mock.patch.dict(os.environ, {"OURHOME_BRIEF_SOURCE_URL": "https://example.invalid"}), \
+                mock.patch.object(briefing, "fetch_remote", side_effect=OSError):
+            self.assertIn("불러오지 못했어요", briefing.page_html())
+
+    def test_viewer_does_not_start_timer(self):
+        from unittest import mock
+        from ourhome import briefing
+        with mock.patch.dict(os.environ, {"OURHOME_BRIEF_SOURCE_URL": "https://example.invalid"}), \
+                mock.patch.object(briefing.threading, "Thread") as th:
+            briefing.start()
+            th.assert_not_called()

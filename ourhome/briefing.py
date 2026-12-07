@@ -251,7 +251,7 @@ def _loop() -> None:
 
 
 def start() -> None:
-    if os.environ.get("OURHOME_BRIEFING", "1") == "0":
+    if os.environ.get("OURHOME_BRIEFING", "1") == "0" or source_url():  # 화면만 보여 주는 서버는 직접 부르지 않는다
         return
     threading.Thread(target=_loop, name="briefing", daemon=True).start()
 
@@ -304,9 +304,38 @@ details summary{{cursor:pointer;color:var(--muted);font-size:14px}}
 </main></body></html>"""
 
 
-def page_html() -> str:
+def source_url() -> str:
+    """알림을 다른 서버(플랫폼 안 MCP 서버)가 만들 때, 이 서버는 그 결과를 읽어 화면만 보여 준다."""
+    return os.environ.get("OURHOME_BRIEF_SOURCE_URL", "").strip().rstrip("/")
+
+
+def fetch_remote(timeout: float = 15) -> dict:
+    """원본 서버의 /briefing.json 을 키를 붙여 읽는다(플랫폼은 키 없는 접속을 막음)."""
+    req = urllib.request.Request(source_url() + "/briefing.json",
+                                 headers={"x-api-key": os.environ.get("OURHOME_BRIEF_SOURCE_KEY", ""),
+                                          "User-Agent": "ourhome-briefing-viewer"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310  # 운영자가 정한 고정 주소
+        data = json.loads(r.read().decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("history"), list):
+        raise ValueError("알림 기록 형식이 달라요")
+    return data
+
+
+def view_data() -> dict:
+    """화면에 쓸 설정·기록. 원본 서버가 있으면 그쪽, 없으면 이 서버 것."""
+    if source_url():
+        try:
+            return fetch_remote()
+        except Exception as e:  # noqa: BLE001
+            log.warning("알림 원본 읽기 실패: %s", type(e).__name__)
+            return {"enabled": True, "time": "07:00", "question": "", "next_run_kst": None,
+                    "history": [], "source_error": True}
     data = load()
-    st = status(data)
+    return {**status(data), "history": data["history"]}
+
+
+def page_html(view: dict | None = None) -> str:
+    st = data = view or view_data()
     head = f"매일 {st['time']} 알림" if st["enabled"] else "알림 꺼짐"
     cards = []
     for i, e in enumerate(data["history"]):
@@ -314,6 +343,8 @@ def page_html() -> str:
         card = (f'<div class="card"><div class="top"><div class="bell">☀️</div><div><b>{html.escape(e["at"])} 오늘의 브리핑</b>'
                 f'<div class="muted">{html.escape(e["question"])}</div></div></div>{body}</div>')
         cards.append(card if i == 0 else f"<details><summary>{html.escape(e['at'])} 지난 알림</summary>{card}</details>")
+    if not cards and st.get("source_error"):
+        cards.append('<div class="card"><p class="err">지금 알림 기록을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</p></div>')
     if not cards:
         nxt = f" 다음 알림: {st['next_run_kst']}" if st["next_run_kst"] else ""
         cards.append(f'<div class="card"><p>아직 받은 알림이 없어요.{html.escape(nxt)}</p></div>')

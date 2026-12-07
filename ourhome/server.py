@@ -192,15 +192,16 @@ def set_morning_briefing(time: str | None = None, question: str | None = None,
 @server.custom_route("/briefing", methods=["GET"], include_in_schema=False)
 async def briefing_page(request):
     """휴대폰 알림 화면: 정해진 시각에 받은 브리핑을 알림 카드로 보여 준다."""
+    import anyio
     from starlette.responses import HTMLResponse
-    return HTMLResponse(briefing.page_html())
+    return HTMLResponse(await anyio.to_thread.run_sync(briefing.page_html))
 
 
 @server.custom_route("/briefing.json", methods=["GET"], include_in_schema=False)
 async def briefing_json(request):
+    import anyio
     from starlette.responses import JSONResponse
-    data = briefing.load()
-    return JSONResponse({**briefing.status(data), "history": data["history"]})
+    return JSONResponse(await anyio.to_thread.run_sync(briefing.view_data))
 
 
 @server.custom_route("/briefing/run", methods=["POST"], include_in_schema=False)
