@@ -445,9 +445,10 @@ class ScenarioTests(Base):
     def test_s1_family3_briefing_parts(self):
         meal = tools.check_school_meal("2026-12-08", 3, family3_with_school())
         risky = self.texts(meal, "급식 알레르기", "위험")
-        self.assertEqual(len(risky), 1)
+        self.assertEqual(len(risky), 2)  # 땅콩멸치볶음(땅콩) + 우유(우유)
         self.assertIn("땅콩멸치볶음", risky[0])
         self.assertIn("땅콩(4번)", risky[0])
+        self.assertIn("우유(2번)", risky[1])
 
         air = tools.check_air_weather("2026-12-08", 3)
         sib = [i for i in air["items"] if i["who"] == "딸"]
@@ -563,7 +564,7 @@ class ScenarioTests(Base):
     def test_test_family_is_read_only(self):
         members = families.test_family(3)["members"]
         members[0]["allergies"].append("우유")
-        self.assertEqual(families.test_family(3)["members"][0]["allergies"], ["땅콩"])
+        self.assertEqual(families.test_family(3)["members"][0]["allergies"], ["땅콩", "우유"])
 
 
 class RecentCopyTests(unittest.TestCase):
