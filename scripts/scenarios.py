@@ -119,7 +119,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("action", choices=["capture", "check", "show", "brief"])
     p.add_argument("--force", action="store_true", help="기준일이 오늘이 아니어도 저장(연습용)")
-    p.add_argument("--date", default=BASE, help="check·show·brief 기준일(기본 2026-12-08). 저장본이 없으면 실시간")
+    p.add_argument("--date", default=BASE, help="check·show·brief 기준일(기본 2026-12-09). 저장본이 없으면 실시간")
     p.add_argument("--region", help='brief: 다른 지역으로 보기. 예) "부산 해운대구"')
     p.add_argument("--school", help='--region 과 함께: 학교 이름. 예) "해운대초등학교"')
     a = p.parse_args()
