@@ -130,7 +130,17 @@ def status(data: dict | None = None) -> dict:
         # 심사위원이 알림 화면을 열어 볼 수 있게 전체 주소도 준다(OURHOME_PUBLIC_URL = 서버 공개 주소)
         **({"page_url": os.environ["OURHOME_PUBLIC_URL"].rstrip("/") + "/briefing"}
            if os.environ.get("OURHOME_PUBLIC_URL") else {}),
+        # 채팅에서 "오늘 아침 알림 보여줘"라고 하면 마지막으로 만든 알림을 그대로 보여 준다(플랫폼 밖으로 보내지 않음)
+        "latest_briefing": latest(data),
     }
+
+
+def latest(data: dict) -> dict | None:
+    for e in data.get("history") or []:
+        if e.get("ok") and e.get("text"):
+            return {"at": e["at"], "question": e["question"], "text": e["text"]}
+        return {"at": e.get("at"), "question": e.get("question"), "error": e.get("error")}
+    return None
 
 
 def next_run(hhmm: str, now: dt.datetime | None = None) -> dt.datetime:

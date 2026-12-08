@@ -161,3 +161,13 @@ class ViewerTests(unittest.TestCase):
                 mock.patch.object(briefing.threading, "Thread") as th:
             briefing.start()
             th.assert_not_called()
+
+
+class LatestTests(unittest.TestCase):
+    def test_latest_ok_and_error(self):
+        from ourhome import briefing
+        ok = {"at": "2026-12-08 07:00", "question": "q", "ok": True, "text": "☀️ 본문"}
+        bad = {"at": "2026-12-09 07:00", "question": "q", "ok": False, "error": "브리핑을 받지 못했어요"}
+        self.assertEqual(briefing.latest({"history": [ok]})["text"], "☀️ 본문")
+        self.assertIn("error", briefing.latest({"history": [bad, ok]}))
+        self.assertIsNone(briefing.latest({"history": []}))

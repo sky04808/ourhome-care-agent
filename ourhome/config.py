@@ -16,7 +16,7 @@ CACHE_DIR = Path(os.environ.get("OURHOME_CACHE_DIR") or ROOT / "cache")
 KST = dt.timezone(dt.timedelta(hours=9), "KST")
 
 # 심사용 기준일. 이날 오전 7시 공공데이터 응답을 snapshots/ 에 저장해 재생한다.
-JUDGING_BASE_DATE = "2026-12-08"
+JUDGING_BASE_DATE = "2026-12-09"
 # 기준일 데이터에서 '아침' 값으로 쓰는 시각
 MORNING_HOUR = 7
 

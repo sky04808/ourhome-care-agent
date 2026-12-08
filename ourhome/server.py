@@ -182,7 +182,7 @@ def set_morning_briefing(time: str | None = None, question: str | None = None,
     question 을 보내 받은 답을 알림 화면(/briefing)에 띄운다.
     time: '7시', '6시 반', '06:30'. question: 테스트 가족 번호가 담긴 브리핑 질문(예: '테스트 가족 3, 오늘 우리 집 챙길 거 뭐야?').
     알림 화면은 공개 화면이라 지금은 테스트 가족 1~4 질문만 저장한다(다른 질문은 오류로 알려 준다).
-    enabled: false 면 알림을 끈다. 아무 값 없이 부르면 지금 설정만 돌려준다."""
+    enabled: false 면 알림을 끈다. 아무 값 없이 부르면 지금 설정과 마지막으로 만든 알림(latest_briefing)을 돌려준다."""
     try:
         return briefing.set_schedule(time, question, enabled)
     except ValueError as e:
