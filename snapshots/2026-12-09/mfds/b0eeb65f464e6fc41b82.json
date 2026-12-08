@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DURPrdlstInfoService03/getEfcyDplctInfoList03",
+ "params": {
+  "type": "json",
+  "numOfRows": 100,
+  "pageNo": 1,
+  "itemName": "노바스크정5밀리그람"
+ },
+ "fetched_at": "2026-12-09T07:38:42+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":1,\"numOfRows\":100,\"items\":[{\"DUR_SEQ\":\"2547\",\"EFFECT_NAME\":\"혈압강하작용의약품\",\"TYPE_NAME\":\"효능군중복\",\"INGR_CODE\":\"D000152\",\"INGR_NAME\":\"암로디핀베실산염\",\"INGR_ENG_NAME\":\"Amlodipine Besylate\",\"FORM_CODE_NAME\":\"나정\",\"MIX\":\"단일\",\"MIX_INGR\":null,\"ITEM_SEQ\":\"200610660\",\"ITEM_NAME\":\"노바스크정5밀리그람(암로디핀베실산염)\",\"ITEM_PERMIT_DATE\":\"20060906\",\"CHART\":\"흰색의 팔각형 정제\",\"ENTP_NAME\":\"비아트리스코리아(주)\",\"FORM_CODE\":\"010101\",\"FORM_NAME\":\"나정\",\"ETC_OTC_CODE\":\"02\",\"ETC_OTC_NAME\":\"전문의약품\",\"CLASS_CODE\":\"02140\",\"CLASS_NAME\":\"혈압강하제\",\"MAIN_INGR\":\"[M222875]암로디핀베실산염\",\"NOTIFICATION_DATE\":\"20121226\",\"PROHBT_CONTENT\":null,\"REMARK\":null,\"INGR_ENG_NAME_FULL\":\"Amlodipine Besylate(암로디핀베실산염)\",\"CHANGE_DATE\":\"20240830\",\"BIZRNO\":\"3158601434\",\"SERS_NAME\":\"CCB:Dihydro pyridines \"}]}}"
+}

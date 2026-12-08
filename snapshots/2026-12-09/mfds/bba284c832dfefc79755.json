@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08/getDrugPrdtPrmsnInq08",
+ "params": {
+  "type": "json",
+  "numOfRows": 100,
+  "pageNo": 1,
+  "item_name": "울트라셋이알서방정"
+ },
+ "fetched_at": "2026-12-09T07:38:36+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":1,\"numOfRows\":100,\"items\":[{\"ITEM_SEQ\":\"202201173\",\"ITEM_NAME\":\"울트라셋이알서방정\",\"ITEM_ENG_NAME\":\"Ultracet ER Tablet\",\"ENTP_NAME\":\"(주)한국얀센\",\"ENTP_ENG_NAME\":\"Jassen Korea\",\"ENTP_SEQ\":\"2022004120\",\"ENTP_NO\":\"14\",\"ITEM_PERMIT_DATE\":\"20220324\",\"INDUTY\":\"의약품위탁제조판매\",\"PRDLST_STDR_CODE\":\"202201173\",\"SPCLTY_PBLC\":\"전문의약품\",\"PRDUCT_TYPE\":\"[01140]해열.진통.소염제\",\"PRDUCT_PRMISN_NO\":\"2\",\"ITEM_INGR_NAME\":\"Acetaminophen/Acetaminophen/Tramadol Hydrochloride/Tramadol Hydrochloride\",\"ITEM_INGR_CNT\":\"4\",\"BIG_PRDT_IMG_URL\":\"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/1O8hTAhK8Da\",\"PERMIT_KIND_CODE\":\"허가\",\"CANCEL_DATE\":null,\"CANCEL_NAME\":\"정상\",\"EDI_CODE\":\"646902650\",\"BIZRNO\":\"1208111440\"}]}}"
+}

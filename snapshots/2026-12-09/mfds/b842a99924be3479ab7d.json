@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08/getDrugPrdtPrmsnInq08",
+ "params": {
+  "type": "json",
+  "numOfRows": 100,
+  "pageNo": 1,
+  "item_name": "다이아벡스정500밀리그램"
+ },
+ "fetched_at": "2026-12-09T07:38:33+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":1,\"numOfRows\":100,\"items\":[{\"ITEM_SEQ\":\"198500321\",\"ITEM_NAME\":\"다이아벡스정500밀리그램(메트포르민염산염)\",\"ITEM_ENG_NAME\":\"DIABEX Tab 500mg\",\"ENTP_NAME\":\"(주)대웅제약\",\"ENTP_ENG_NAME\":\"Daewoong Pharmaceuticals\",\"ENTP_SEQ\":\"19540008\",\"ENTP_NO\":\"1289\",\"ITEM_PERMIT_DATE\":\"19850703\",\"INDUTY\":\"의약품\",\"PRDLST_STDR_CODE\":\"198500321\",\"SPCLTY_PBLC\":\"전문의약품\",\"PRDUCT_TYPE\":\"[03960]당뇨병용제\",\"PRDUCT_PRMISN_NO\":\"48\",\"ITEM_INGR_NAME\":\"Metformin Hydrochloride\",\"ITEM_INGR_CNT\":\"1\",\"BIG_PRDT_IMG_URL\":\"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/1OkqsRLb_2R\",\"PERMIT_KIND_CODE\":\"신고\",\"CANCEL_DATE\":null,\"CANCEL_NAME\":\"정상\",\"EDI_CODE\":\"641600390\",\"BIZRNO\":\"1248601143\"}]}}"
+}

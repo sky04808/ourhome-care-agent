@@ -1,0 +1,14 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist",
+ "params": {
+  "pageNo": 1,
+  "numOfRows": 100,
+  "ctpvNm": "서울특별시",
+  "sggNm": "종로구",
+  "lifeArray": "002",
+  "trgterIndvdlArray": "040"
+ },
+ "fetched_at": "2026-12-09T07:35:52+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedList><totalCount>0</totalCount><pageNo>1</pageNo><numOfRows>100</numOfRows><resultCode>40</resultCode><resultMessage>NO DATA FOUND</resultMessage></wantedList>"
+}

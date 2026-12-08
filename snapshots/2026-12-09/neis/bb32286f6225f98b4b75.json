@@ -1,0 +1,14 @@
+{
+ "source": "neis",
+ "url": "https://open.neis.go.kr/hub/mealServiceDietInfo",
+ "params": {
+  "Type": "json",
+  "pIndex": 1,
+  "pSize": 1000,
+  "ATPT_OFCDC_SC_CODE": "B10",
+  "SD_SCHUL_CODE": "7010561",
+  "MLSV_YMD": "20261209"
+ },
+ "fetched_at": "2026-12-09T07:35:50+0900",
+ "body": "{\"mealServiceDietInfo\":[{\"head\":[{\"list_total_count\":1},{\"RESULT\":{\"CODE\":\"INFO-000\",\"MESSAGE\":\"정상 처리되었습니다.\"}}]},{\"row\":[{\"ATPT_OFCDC_SC_CODE\":\"B10\",\"ATPT_OFCDC_SC_NM\":\"서울특별시교육청\",\"SD_SCHUL_CODE\":\"7010561\",\"SCHUL_NM\":\"서울경운학교\",\"MMEAL_SC_CODE\":\"2\",\"MMEAL_SC_NM\":\"중식\",\"MLSV_YMD\":\"20261209\",\"MLSV_FGR\":220.00,\"DDISH_NM\":\"고구마밥 <br/>고기국수 (5.6.10)<br/>고사리나물 (5.6.13)<br/>메밀전병 (2.3.5.6.16.18)<br/>석박지 (9)<br/>우유급식 (2)<br/>감귤한라봉주스 (13)\",\"ORPLC_INFO\":\"쇠고기(종류) : 국내산(한우, 육우)<br/>쇠고기 식육가공품 : 국내산<br/>돼지고기 : 국내산<br/>돼지고기 식육가공품 : 국내산<br/>닭고기 : 국내산<br/>닭고기 식육가공품 : 국내산<br/>오리고기 : 국내산<br/>오리고기 가공품 : 국내산<br/>쌀 : 국내산<br/>배추 : 국내산<br/>고춧가루 : 국내산<br/>콩 : 국내산<br/>낙지 : 국내산, 중국산<br/>명태 : 러시아, 미국산, 중국<br/>고등어 : 국내산<br/>갈치 : 국내산<br/>오징어 : 국내산<br/>꽃게 : 국내산<br/>참조기 : 국내산<br/>다랑어 : 원양산<br/>아귀 : 국내산, 외국산<br/>주꾸미 : 국내산, 외국산<br/>가리비 : 국내산, 외국산<br/>우렁쉥이 : 국내산, 외국산<br/>전복 : 국내산<br/>비고 : \",\"CAL_INFO\":\"879.3 Kcal\",\"NTR_INFO\":\"탄수화물(g) : 136.3<br/>단백질(g) : 37.3<br/>지방(g) : 19.9<br/>비타민A(R.E) : 111.8<br/>티아민(mg) : 0.8<br/>리보플라빈(mg) : 0.7<br/>비타민C(mg) : 32.3<br/>칼슘(mg) : 244.3<br/>철분(mg) : 2.5\",\"MLSV_FROM_YMD\":\"20261209\",\"MLSV_TO_YMD\":\"20261209\",\"LOAD_DTM\":\"20261209\"}]}]}"
+}

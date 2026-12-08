@@ -1,0 +1,13 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist",
+ "params": {
+  "pageNo": 1,
+  "numOfRows": 100,
+  "ctpvNm": "부산광역시",
+  "sggNm": "해운대구",
+  "lifeArray": "006"
+ },
+ "fetched_at": "2026-12-09T07:38:50+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedList><totalCount>3</totalCount><pageNo>1</pageNo><numOfRows>100</numOfRows><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servList><bizChrDeptNm>부산광역시 해운대구 생활복지국 노인장애인복지과</bizChrDeptNm><ctpvNm>부산광역시</ctpvNm><inqNum>2415</inqNum><lastModYmd>20260703</lastModYmd><lifeNmArray>노년</lifeNmArray><servDgst>경로당 이용하는 어르신들 추석명절 위문</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00004982&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00004982</servId><servNm>추석절 경로당 위문품 지원</servNm><sggNm>해운대구</sggNm><sprtCycNm>1회성</sprtCycNm><srvPvsnNm>현물지급</srvPvsnNm></servList><servList><bizChrDeptNm>부산광역시 해운대구 생활복지국 노인장애인복지과</bizChrDeptNm><ctpvNm>부산광역시</ctpvNm><inqNum>2586</inqNum><lastModYmd>20260703</lastModYmd><lifeNmArray>노년</lifeNmArray><servDgst>노령 등으로 인하여 생활에 어려움을 겪고 있는 세대로서 「국민기초생활보장법」 제5조 및 「의료급여법」 제3조에 따른 수급권자를 제외한 저소득 노인세대에게 국민건강보험료를 지원함으로써 구민의 건강증진과 복지향상을 꾀하는 것을 목적으로 한다.</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00002647&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00002647</servId><servNm>저소득 노인세대 건강보험료 지원</servNm><sggNm>해운대구</sggNm><sprtCycNm>월</sprtCycNm><srvPvsnNm>기타</srvPvsnNm></servList><servList><aplyMtdNm>방문</aplyMtdNm><bizChrDeptNm>부산광역시 해운대구 생활복지국 복지정책과</bizChrDeptNm><ctpvNm>부산광역시</ctpvNm><inqNum>7025</inqNum><intrsThemaNmArray>서민금융</intrsThemaNmArray><lastModYmd>20260630</lastModYmd><lifeNmArray>노년</lifeNmArray><servDgst>국가를 위하여 헌신하신 보훈단체 및 회원에 대한 예우와 격려</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00003769&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00003769</servId><servNm>참전유공자(월남) 명예수당</servNm><sggNm>해운대구</sggNm><sprtCycNm>월</sprtCycNm><srvPvsnNm>현금지급</srvPvsnNm><trgterIndvdlNmArray>보훈대상자</trgterIndvdlNmArray></servList></wantedList>"
+}

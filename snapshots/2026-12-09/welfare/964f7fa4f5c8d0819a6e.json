@@ -1,0 +1,9 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfaredetailed",
+ "params": {
+  "servId": "WLF00004982"
+ },
+ "fetched_at": "2026-12-09T07:38:50+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedDtl><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servId>WLF00004982</servId><servNm>추석절 경로당 위문품 지원</servNm><enfcBgngYmd>20220101</enfcBgngYmd><enfcEndYmd>99991231</enfcEndYmd><bizChrDeptNm>부산광역시 해운대구 생활복지국 노인장애인복지과</bizChrDeptNm><ctpvNm>부산광역시</ctpvNm><sggNm>해운대구</sggNm><servDgst>경로당 이용하는 어르신들 추석명절 위문</servDgst><lifeNmArray>노년</lifeNmArray><sprtCycNm>1회성</sprtCycNm><srvPvsnNm>현물지급</srvPvsnNm><sprtTrgtCn>경로당 248개소</sprtTrgtCn><slctCritCn>운영 중인 관내 경로당</slctCritCn><alwServCn>추석절 경로당 위문품 지원(개소당 50천원)</alwServCn><aplyMtdCn></aplyMtdCn><inqNum>2415</inqNum><lastModYmd>20260703</lastModYmd><inqplCtadrList><wlfareInfoDtlCd>010</wlfareInfoDtlCd><wlfareInfoReldCn>051-749-4376</wlfareInfoReldCn><wlfareInfoReldNm>해운대구청 노인장애인복지과</wlfareInfoReldNm></inqplCtadrList><baslawList><wlfareInfoDtlCd>030</wlfareInfoDtlCd><wlfareInfoReldNm>노인복지법 제36조</wlfareInfoReldNm></baslawList><basfrmList><wlfareInfoDtlCd>040</wlfareInfoDtlCd><wlfareInfoReldCn>https://www.bokjiro.go.kr/ssis-tbu/CmmFileUtil/siteQnaInfoDownload.do?atcflId=20260618UUWBM1437500197618952&amp;atcflSn=1</wlfareInfoReldCn><wlfareInfoReldNm>2026_노인보건복지사업안내(1권).pdf</wlfareInfoReldNm></basfrmList></wantedDtl>"
+}

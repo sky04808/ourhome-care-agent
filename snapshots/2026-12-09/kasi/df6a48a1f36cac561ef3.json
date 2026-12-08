@@ -1,0 +1,12 @@
+{
+ "source": "kasi",
+ "url": "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo",
+ "params": {
+  "_type": "json",
+  "numOfRows": 50,
+  "solYear": 2026,
+  "solMonth": "12"
+ },
+ "fetched_at": "2026-12-09T07:38:46+0900",
+ "body": "{\"response\":{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"items\":{\"item\":{\"dateKind\":\"01\",\"dateName\":\"기독탄신일\",\"isHoliday\":\"Y\",\"locdate\":20261225,\"seq\":1}},\"numOfRows\":50,\"pageNo\":1,\"totalCount\":1}}}"
+}

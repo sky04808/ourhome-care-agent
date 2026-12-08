@@ -1,0 +1,13 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist",
+ "params": {
+  "pageNo": 1,
+  "numOfRows": 100,
+  "ctpvNm": "서울특별시",
+  "sggNm": "송파구",
+  "lifeArray": "005"
+ },
+ "fetched_at": "2026-12-09T07:34:40+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedList><totalCount>2</totalCount><pageNo>1</pageNo><numOfRows>100</numOfRows><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servList><bizChrDeptNm>서울특별시 송파구 주민복지국 여성보육과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><inqNum>6049</inqNum><intrsThemaNmArray>서민금융</intrsThemaNmArray><lastModYmd>20260723</lastModYmd><lifeNmArray>청소년, 청년, 아동, 영유아, 노년, 중장년</lifeNmArray><servDgst>저소득 한부모가족에게 경제적·심리적 안정을 주고 건강한 사회구성원으로 자립할 수 있도록 지원</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00002335&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00002335</servId><servNm>저소득 한부모 가족 지원</servNm><sggNm>송파구</sggNm><sprtCycNm>반기</sprtCycNm><srvPvsnNm>현금지급, 현물지급</srvPvsnNm><trgterIndvdlNmArray>한부모·조손</trgterIndvdlNmArray></servList><servList><aplyMtdNm>방문</aplyMtdNm><bizChrDeptNm>서울특별시 송파구 주민복지국 복지돌봄과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><inqNum>5201</inqNum><intrsThemaNmArray>서민금융</intrsThemaNmArray><lastModYmd>20260716</lastModYmd><lifeNmArray>청년, 중장년, 노년</lifeNmArray><servDgst>국가보훈대상자에 대한 예우 및 복지 향상</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00000821&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00000821</servId><servNm>송파구 국가보훈대상자에 대한 보훈수당 지원</servNm><sggNm>송파구</sggNm><sprtCycNm>월</sprtCycNm><srvPvsnNm>현금지급</srvPvsnNm><trgterIndvdlNmArray>보훈대상자</trgterIndvdlNmArray></servList></wantedList>"
+}

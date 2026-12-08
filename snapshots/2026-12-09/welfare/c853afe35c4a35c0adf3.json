@@ -1,0 +1,9 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfaredetailed",
+ "params": {
+  "servId": "WLF00002205"
+ },
+ "fetched_at": "2026-12-09T07:35:49+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedDtl><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servId>WLF00002205</servId><servNm>저소득 노인가구 국민건강보험료 지원</servNm><enfcBgngYmd>20130101</enfcBgngYmd><enfcEndYmd>99991231</enfcEndYmd><bizChrDeptNm>서울특별시 강남구 복지생활국 어르신복지과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><sggNm>강남구</sggNm><servDgst>저소득 빈곤 노인층 건강보호에 기여하고자 함</servDgst><lifeNmArray>노년</lifeNmArray><intrsThemaNmArray>서민금융</intrsThemaNmArray><sprtCycNm>월</sprtCycNm><srvPvsnNm>현금지급, 현물지급</srvPvsnNm><aplyMtdNm>방문</aplyMtdNm><sprtTrgtCn>「국민건강보험법」에 따른 보험료 부과금액이 보건복지부장관이 고시한 지역가입자의 월별 보험료액의 하한액(2025년 기준 22,341원) 이하인 만 65세 이상 강남구 거주 노인가구로 국민건강보험공단에서 통보된 자</sprtTrgtCn><slctCritCn>「국민건강보험법」에 따른 보험료 부과금액이 보건복지부장관이 고시한 지역가입자의 월별 보험료액의 하한액(2025년 기준 22,341원) 이하인 만 65세 이상 강남구 거주 노인가구</slctCritCn><alwServCn>매월 건강보험료 지원&#13;</alwServCn><aplyMtdCn>1) 사업진행절차&#13;    - 대상자 명단 통보(국민건강보험공단 → 구) : 소득, 재산, 소재여부 확인 완료한 명단 송부&#13;    - 대상자 확인 조사(구) : 대상자 연령, 보험료 확인&#13;    - 지원대상자 명단 확정 통보 (구 → 국민건강보험공단) : 보험료 지원&#13;2) 지급방법&#13;    - 지급방법 : 건강보험공단으로 일괄 입금&#13;</aplyMtdCn><inqNum>2477</inqNum><lastModYmd>20260801</lastModYmd><inqplCtadrList><wlfareInfoDtlCd>010</wlfareInfoDtlCd><wlfareInfoReldCn>02-3423-5917</wlfareInfoReldCn><wlfareInfoReldNm>강남구청 어르신복지과</wlfareInfoReldNm></inqplCtadrList><baslawList><wlfareInfoDtlCd>030</wlfareInfoDtlCd><wlfareInfoReldNm>강남구 저소득 노인가구 국민건강보험료 등 지원 조례</wlfareInfoReldNm></baslawList><basfrmList><wlfareInfoDtlCd>040</wlfareInfoDtlCd><wlfareInfoReldCn>https://www.bokjiro.go.kr/ssis-tbu/CmmFileUtil/siteQnaInfoDownload.do?atcflId=20240722UUWBM1721250094946000&amp;atcflSn=1</wlfareInfoReldCn><wlfareInfoReldNm>첨부파일없음.hwp</wlfareInfoReldNm></basfrmList></wantedDtl>"
+}

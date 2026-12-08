@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DURPrdlstInfoService03/getEfcyDplctInfoList03",
+ "params": {
+  "type": "json",
+  "numOfRows": 100,
+  "pageNo": 1,
+  "itemName": "울트라셋이알서방정"
+ },
+ "fetched_at": "2026-12-09T07:38:45+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":0,\"numOfRows\":100}}"
+}

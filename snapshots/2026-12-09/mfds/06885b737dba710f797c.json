@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList",
+ "params": {
+  "type": "json",
+  "numOfRows": 20,
+  "pageNo": 1,
+  "itemName": "베아제"
+ },
+ "fetched_at": "2026-12-09T07:38:22+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":2,\"numOfRows\":20,\"items\":[{\"entpName\":\"(주)대웅제약\",\"itemName\":\"베아제정\",\"itemSeq\":\"198700405\",\"efcyQesitm\":\"이 약은 소화불량, 식욕감퇴(식욕부진), 과식, 체함, 소화촉진, 소화불량으로 인한 위부팽만감에 사용합니다.\\n\",\"useMethodQesitm\":\"성인 1회 1정 1일 3회 식후에 복용합니다.\\n\",\"atpnWarnQesitm\":null,\"atpnQesitm\":\"만 7세 이하의 어린이, 갈락토오스 불내성, Lapp 유당분해효소 결핍증 또는 포도당-갈락토오스 흡수장애 등의 유전적인 문제가 있는 환자는 이 약을 복용하지 마십시오.\\n\\n이 약을 복용하기 전에 알레르기 체질, 임부 또는 임신하고 있을 가능성이 있는 여성은 의사 또는 약사와 상의하십시오.\\n\\n2주 정도 복용하여도 증상의 개선이 없을 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오.\\n\\n정해진 용법과 용량을 잘 지키십시오.\\n\",\"intrcQesitm\":null,\"seQesitm\":null,\"depositMethodQesitm\":\"습기와 빛을 피해 서늘한 곳에 보관하십시오.\\n\\n어린이의 손이 닿지 않는 곳에 보관하십시오.\\n\",\"openDe\":\"20201224\",\"updateDe\":\"2026-10-20\",\"itemImage\":\"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/148647963523800116\",\"bizrno\":\"1248601143\"},{\"entpName\":\"(주)대웅제약\",\"itemName\":\"닥터베아제정\",\"itemSeq\":\"200300406\",\"efcyQesitm\":\"이 약은 소화불량, 식욕감퇴(식욕부진), 과식, 체함, 소화촉진, 소화불량으로 인한 위부팽만감에 사용합니다.\\n\",\"useMethodQesitm\":\"성인 1회 1정을 1일 3회 식후에 복용합니다.\\n\",\"atpnWarnQesitm\":null,\"atpnQesitm\":\"만 7세 이하의 소아는 이 약을 복용하지 마십시오.\\n\\n이 약을 복용하기 전에 알레르기 체질인 사람, 임부 또는 임신하고 있을 가능성이 있는 여성, 이 약 또는 황색4호에 과민증 환자는 의사 또는 약사와 상담하십시오.\\n\\n정해진 용법과 용량을 잘 지키십시오.\\n\\n2주 정도 복용하여도 증상의 개선이 없을 경우 즉각 복용을 중지하고 의사 또는 약사와 상담하십시오.\\n\",\"intrcQesitm\":null,\"seQesitm\":null,\"depositMethodQesitm\":\"습기와 빛을 피해 실온에서 보관하십시오.\\n\\n어린이의 손이 닿지 않는 곳에 보관하십시오.\\n\",\"openDe\":\"20201224\",\"updateDe\":\"2024-11-29\",\"itemImage\":\"https://nedrug.mfds.go.kr/pbp/cmn/itemImageDownload/148647963523800122\",\"bizrno\":\"1248601143\"}]}}"
+}

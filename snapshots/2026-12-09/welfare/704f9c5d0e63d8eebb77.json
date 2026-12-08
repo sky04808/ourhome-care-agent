@@ -1,0 +1,9 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfaredetailed",
+ "params": {
+  "servId": "WLF00002647"
+ },
+ "fetched_at": "2026-12-09T07:38:50+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedDtl><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servId>WLF00002647</servId><servNm>저소득 노인세대 건강보험료 지원</servNm><enfcBgngYmd>20150101</enfcBgngYmd><enfcEndYmd>99991231</enfcEndYmd><bizChrDeptNm>부산광역시 해운대구 생활복지국 노인장애인복지과</bizChrDeptNm><ctpvNm>부산광역시</ctpvNm><sggNm>해운대구</sggNm><servDgst>노령 등으로 인하여 생활에 어려움을 겪고 있는 세대로서 「국민기초생활보장법」 제5조 및 「의료급여법」 제3조에 따른 수급권자를 제외한 저소득 노인세대에게 국민건강보험료를 지원함으로써 구민의 건강증진과 복지향상을 꾀하는 것을 목적으로 한다.</servDgst><lifeNmArray>노년</lifeNmArray><sprtCycNm>월</sprtCycNm><srvPvsnNm>기타</srvPvsnNm><sprtTrgtCn>1) 지원대상 : 부산광역시 해운대구에 주소 둔 노인세대. 2) 선정기준 : 국민건강보험 지역가입자로서 매월 보험료 부과금액이 월 최저보험료 이하</sprtTrgtCn><slctCritCn>건강보험료 및 장기요양보험료 월 최저보험료 이하</slctCritCn><alwServCn>월 최저보험료 이하 건강보험료 전액 납부</alwServCn><aplyMtdCn></aplyMtdCn><inqNum>2586</inqNum><lastModYmd>20260703</lastModYmd><inqplCtadrList><wlfareInfoDtlCd>010</wlfareInfoDtlCd><wlfareInfoReldCn>051-749-4375</wlfareInfoReldCn><wlfareInfoReldNm>부산시 해운대구 노인장애인복지과</wlfareInfoReldNm></inqplCtadrList><baslawList><wlfareInfoDtlCd>030</wlfareInfoDtlCd><wlfareInfoReldNm>부산광역시 해운대구 저소득 노인세대 국민건강보험료 지원 조례</wlfareInfoReldNm></baslawList><basfrmList><wlfareInfoDtlCd>040</wlfareInfoDtlCd><wlfareInfoReldCn>https://www.bokjiro.go.kr/ssis-tbu/CmmFileUtil/siteQnaInfoDownload.do?atcflId=7032GOWF14GOWF147032&amp;atcflSn=1</wlfareInfoReldCn><wlfareInfoReldNm>부산광역시 해운대구 저소득 노인세대 국민건강보험료 지원 조례.hwp</wlfareInfoReldNm></basfrmList></wantedDtl>"
+}

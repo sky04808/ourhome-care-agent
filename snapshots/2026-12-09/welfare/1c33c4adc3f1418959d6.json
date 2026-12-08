@@ -1,0 +1,9 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfaredetailed",
+ "params": {
+  "servId": "WLF00000695"
+ },
+ "fetched_at": "2026-12-09T07:34:06+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedDtl><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servId>WLF00000695</servId><servNm>여성취(창)업지원사업</servNm><enfcBgngYmd>20190101</enfcBgngYmd><enfcEndYmd>99991231</enfcEndYmd><bizChrDeptNm>서울특별시 마포구 복지동행국 가족정책과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><sggNm>마포구</sggNm><servDgst>경력단절여성의 일자리 지원사업</servDgst><lifeNmArray>청년, 중장년, 노년</lifeNmArray><intrsThemaNmArray>일자리</intrsThemaNmArray><sprtCycNm>1회성</sprtCycNm><srvPvsnNm>기타</srvPvsnNm><sprtTrgtCn>마포구 경력보유여성 </sprtTrgtCn><slctCritCn>- 민간 일자리기관 연계 직업훈련 등 맞춤형 취업지원 사업&#13;- 여성능력개발을 위한 취업 및 창업특강</slctCritCn><alwServCn>- 여성 일자리 인식개선 특강 (단기)&#13;</alwServCn><aplyMtdCn></aplyMtdCn><inqNum>2944</inqNum><lastModYmd>20260704</lastModYmd><inqplCtadrList><wlfareInfoDtlCd>010</wlfareInfoDtlCd><wlfareInfoReldCn>02-3153-8924</wlfareInfoReldCn><wlfareInfoReldNm>마포구청 가족정책과</wlfareInfoReldNm></inqplCtadrList><baslawList><wlfareInfoDtlCd>030</wlfareInfoDtlCd><wlfareInfoReldNm>서울특별시 마포구 양성평등 기본조례</wlfareInfoReldNm></baslawList><basfrmList><wlfareInfoDtlCd>040</wlfareInfoDtlCd><wlfareInfoReldCn>https://www.bokjiro.go.kr/ssis-tbu/CmmFileUtil/siteQnaInfoDownload.do?atcflId=20240603UUWBM1041390087811119&amp;atcflSn=1</wlfareInfoReldCn><wlfareInfoReldNm>첨부파일없음.hwp</wlfareInfoReldNm></basfrmList></wantedDtl>"
+}

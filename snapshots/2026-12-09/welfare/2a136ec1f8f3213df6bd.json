@@ -1,0 +1,13 @@
+{
+ "source": "welfare",
+ "url": "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist",
+ "params": {
+  "pageNo": 1,
+  "numOfRows": 100,
+  "ctpvNm": "서울특별시",
+  "sggNm": "종로구",
+  "lifeArray": "005"
+ },
+ "fetched_at": "2026-12-09T07:29:44+0900",
+ "body": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><wantedList><totalCount>2</totalCount><pageNo>1</pageNo><numOfRows>100</numOfRows><resultCode>0</resultCode><resultMessage>SUCCESS</resultMessage><servList><aplyMtdNm>방문</aplyMtdNm><bizChrDeptNm>서울특별시 종로구 복지교육국 사회복지과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><inqNum>3872</inqNum><lastModYmd>20260704</lastModYmd><lifeNmArray>중장년, 노년, 청년</lifeNmArray><servDgst>장애인활동지원 대상자 중 사회활동시간이 부족한 성인 발달장애인에게 월 30시간을 추가지원하여 장애인의 사회참여 및 자립생활증진에 기여하고자 함.\n</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00002778&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00002778</servId><servNm>성인 발달장애인 활동지원 구비추가 사업</servNm><sggNm>종로구</sggNm><sprtCycNm>월</sprtCycNm><srvPvsnNm>기타, 전자바우처(바우처)</srvPvsnNm><trgterIndvdlNmArray>장애인</trgterIndvdlNmArray></servList><servList><aplyMtdNm>방문</aplyMtdNm><bizChrDeptNm>서울특별시 종로구 복지경제국 사회복지과</bizChrDeptNm><ctpvNm>서울특별시</ctpvNm><inqNum>2804</inqNum><lastModYmd>20260703</lastModYmd><lifeNmArray>중장년, 노년</lifeNmArray><servDgst>저소득 주민에게 국민건강보험료 및 장기요양보험료를 지원함으로써 구민의 건강증진과 사회복지 향상을 도모함을 목적으로 함</servDgst><servDtlLink>https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=WLF00002498&amp;wlfareInfoReldBztpCd=02</servDtlLink><servId>WLF00002498</servId><servNm>저소득주민 국민건강보험료 지원</servNm><sggNm>종로구</sggNm><sprtCycNm>월</sprtCycNm><srvPvsnNm>기타</srvPvsnNm><trgterIndvdlNmArray>장애인, 한부모·조손</trgterIndvdlNmArray></servList></wantedList>"
+}

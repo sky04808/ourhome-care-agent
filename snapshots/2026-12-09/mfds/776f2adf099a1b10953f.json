@@ -1,0 +1,12 @@
+{
+ "source": "mfds",
+ "url": "https://apis.data.go.kr/1471000/DURPrdlstInfoService03/getOdsnAtentInfoList03",
+ "params": {
+  "type": "json",
+  "numOfRows": 30,
+  "pageNo": 1,
+  "itemName": "페닐레프린"
+ },
+ "fetched_at": "2026-12-09T07:37:04+0900",
+ "body": "{\"header\":{\"resultCode\":\"00\",\"resultMsg\":\"NORMAL SERVICE.\"},\"body\":{\"pageNo\":1,\"totalCount\":0,\"numOfRows\":30}}"
+}
